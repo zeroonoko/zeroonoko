@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d100e">
+  <meta name="description" content="北魏枭雄·六镇风起：从六镇或江左起家的南北乱世权谋战争沙盒。">
+  <title>北魏枭雄 · 六镇风起</title>
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <div class="ambient-grain" aria-hidden="true"></div>
+    <div class="ambient-vignette" aria-hidden="true"></div>
+
+    <!-- ============================================================ -->
+    <!-- 标题 -->
+    <!-- ============================================================ -->
+    <section id="screen-title" class="screen title-screen">
+      <div class="title-ink" aria-hidden="true">
+        <div class="title-sun"></div>
+        <div class="title-mountain m1"></div>
+        <div class="title-mountain m2"></div>
+        <div class="title-mountain m3"></div>
+        <div class="title-mist mist1"></div>
+        <div class="title-mist mist2"></div>
+        <div class="title-embers"></div>
+      </div>
+      <div class="title-topline">
+        <span>北境 · 正光五年</span>
+        <span class="title-rule"></span>
+        <span>沙盒叙事 · 权谋 · 战阵</span>
+      </div>
+      <div class="title-hero" id="title-hero" aria-hidden="true"></div>
+      <div class="title-content">
+        <div class="title-kicker"><span class="kicker-seal">魏</span><span>六镇未乱，江左风起</span></div>
+        <h1 class="main-title">
+          <span class="title-char">北</span><span class="title-char">魏</span><span class="title-gap"></span><span class="title-char red">枭</span><span class="title-char red">雄</span>
+        </h1>
+        <div class="title-subline">
+          <span class="subline-rule"></span>
+          <span class="subtitle">六 镇 风 起</span>
+          <span class="subline-rule"></span>
+        </div>
+        <p class="title-couplet">天下无定主，边地起风尘。</p>
+        <p class="title-lead">从六镇或江左的一介无名之辈开始。募兵、跑货、贪墨、投主、进言、攻城、决水。<br>没有写好的剧本。你走到哪里，天下的下一幕就写到哪里。</p>
+        <div class="title-actions">
+          <button id="btn-new-game" class="btn btn-primary btn-large">落子入局 <span class="btn-sub">新的一卷</span></button>
+          <button id="btn-continue" class="btn btn-ghost btn-large" hidden>续读旧卷 <span class="btn-sub">读取存档</span></button>
+          <button id="btn-title-help" class="btn btn-text">玩法与史鉴</button>
+        </div>
+        <p class="title-save-note" id="title-save-note">一卷未启。六镇与江左的风正从南北来。</p>
+      </div>
+      <div class="title-bottom">
+        <span>北魏枭雄 · 六镇风起</span>
+        <span>离线叙事引擎 · 可选大模型接入</span>
+        <span id="build-stamp">v0.20.0 · 工程基线</span>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- 建角 -->
+    <!-- ============================================================ -->
+    <section id="screen-create" class="screen create-screen" hidden>
+      <header class="create-header">
+        <button id="btn-create-back" class="icon-text-btn">← 返回</button>
+        <div class="create-heading">
+          <span class="eyebrow">正光五年 · 春</span>
+          <h1>你从何处来</h1>
+          <p>名姓由你写，籍贯由你选。天下会记住你从哪里出发，但不会替你决定走到哪里。</p>
+        </div>
+        <span class="header-seal">北</span>
+      </header>
+      <div class="create-body">
+        <aside class="create-left">
+          <div class="create-block">
+            <label class="field-label" for="input-name">你的名字</label>
+            <input id="input-name" class="name-input" maxlength="12" placeholder="如：高欢、宇文泰，或你自己的名字" autocomplete="off">
+            <p class="field-note">不超过十二字。这阵风会把它吹到很远的地方。</p>
+          </div>
+          <div class="create-block">
+            <span class="field-label">起家前的身份</span>
+            <div class="origin-list" id="origin-list"></div>
+            <p class="field-note" id="origin-note">选择一种出身，它会改变你的初始能力与处世方式。</p>
+          </div>
+          <div class="create-block create-summary">
+            <span class="field-label">初始行装</span>
+            <div class="starting-kit" id="starting-kit">尚未选择籍贯。</div>
+          </div>
+          <button id="btn-start-game" class="btn btn-primary btn-start">落子入局 <span class="btn-sub">开始没有剧本的一局</span></button>
+          <button id="btn-start-history" class="btn btn-ghost btn-start history-start">循史入局 <span class="btn-sub">历史线自动推进</span></button>
+          <p class="create-disclaimer">你一开始只是一个人。没有部曲，没有官职，只有名字、一点银粮，和一整个正在裂开的天下。<br>“循史入局”会让时间、剧情与钱粮自动往前走；遇到抉择时会停下等你。</p>
+        </aside>
+        <main class="create-right">
+          <div class="town-head">
+            <div>
+              <span class="eyebrow">天下 · 择一为籍</span>
+              <h2>你的出生地</h2>
+            </div>
+            <span class="town-head-note">大江南北，皆可起家</span>
+          </div>
+          <div class="town-grid" id="town-grid"></div>
+          <div class="town-detail" id="town-detail">
+            <div class="town-detail-empty">在地图上选择一座军镇。</div>
+          </div>
+          <div class="town-map-note">
+            <span class="dot"></span>沃野 · 怀朔 · 武川 · 抚冥 · 柔玄 · 怀荒
+            <span class="map-note">边镇与江左，各有人心向背。</span>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- 主游戏 -->
+    <!-- ============================================================ -->
+    <section id="screen-game" class="screen game-screen" hidden>
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-seal">魏</span>
+          <div class="brand-text"><b>北魏枭雄</b><small>六镇风起</small></div>
+        </div>
+        <div class="top-date">
+          <span class="top-date-main" id="top-date">正光五年 · 仲春</span>
+          <span class="top-date-sub" id="top-location">怀朔镇 · 大魏</span>
+        </div>
+        <div class="top-weather" id="top-weather"><span class="w-icon">☁</span><span>阴</span></div>
+        <div class="top-resources">
+          <span class="resource-chip" title="银钱"><i class="res-mark silver">银</i><b id="top-silver">0</b></span>
+          <span class="resource-chip" title="粮秣"><i class="res-mark grain">粮</i><b id="top-grain">0</b></span>
+          <span class="resource-chip" title="部曲"><i class="res-mark army">兵</i><b id="top-army">0</b></span>
+          <span class="resource-chip" title="士气"><i class="res-mark morale">气</i><b id="top-morale">—</b></span>
+        </div>
+        <div class="top-actions">
+          <span class="ai-badge" id="ai-mode-label"><i></i>天机 · 本地</span>
+          <button id="btn-auto" class="top-icon-btn auto-toggle" title="史线自动推进">史</button>
+          <button id="btn-save" class="top-icon-btn" title="存档">存</button>
+          <button id="btn-settings" class="top-icon-btn" title="设置">设</button>
+          <button id="btn-codex" class="top-icon-btn" title="史鉴">鉴</button>
+        </div>
+      </header>
+
+      <button id="side-toggle" class="side-toggle" aria-label="打开军府面板">军府</button>
+      <div class="game-shell">
+        <aside class="char-panel">
+          <div class="char-art-wrap" id="char-art-wrap">
+            <div class="char-halo"></div>
+            <div class="char-art" id="char-art"></div>
+            <div class="char-vignette"></div>
+            <div class="char-rank-seal" id="char-seal">卒</div>
+            <div class="char-dust"></div>
+          </div>
+          <div class="char-ident">
+            <h2 id="char-name">无名</h2>
+            <div class="char-title-line"><span id="char-title">边镇戍卒</span><i></i><span id="char-origin">悍卒</span></div>
+          </div>
+          <div class="char-health-row">
+            <span>体质 <b id="char-health">100</b></span>
+            <span>声望 <b id="char-fame">0</b></span>
+            <span class="char-faction" id="char-faction">大魏</span>
+          </div>
+          <div class="char-health-track"><i id="char-health-bar"></i></div>
+          <div class="char-attributes" id="char-attributes"></div>
+          <div class="ambition-box">
+            <div class="ambition-head"><span>志向</span><b id="ambition-name">求生</b></div>
+            <p id="ambition-desc">在这乱世中活下来。</p>
+            <div class="ambition-track"><i id="ambition-bar"></i></div>
+            <span class="ambition-next" id="ambition-next"></span>
+          </div>
+          <div class="char-recent" id="char-recent"></div>
+          <div class="char-quote" id="char-trait">「陷阵」</div>
+          <button id="btn-character" class="char-link">查看人物志 →</button>
+        </aside>
+
+        <main class="center-stage">
+          <div class="map-wrap" id="map-wrap">
+            <canvas id="map-canvas" aria-label="南北朝舆图"></canvas>
+            <div class="map-scanline" aria-hidden="true"></div>
+            <div class="map-frame" aria-hidden="true"></div>
+            <div class="map-top">
+              <div class="stage-label">
+                <span class="stage-eyebrow" id="map-stage-era">正光五年</span>
+                <h2 id="map-stage-name">边镇风尘</h2>
+              </div>
+              <div class="map-objective">
+                <span>当下</span>
+                <p id="map-objective">先让自己不再孤身一人。</p>
+              </div>
+            </div>
+            <div class="map-toolbar">
+              <button id="map-zoom-in" class="map-btn" title="放大">＋</button>
+              <button id="map-zoom-out" class="map-btn" title="缩小">－</button>
+              <button id="map-fit" class="map-btn" title="总览">览</button>
+              <span class="toolbar-sep"></span>
+              <button id="toggle-routes" class="map-btn active" title="显示粮道">粮</button>
+              <button id="toggle-labels" class="map-btn active" title="显示城名">名</button>
+              <button id="toggle-factions" class="map-btn active" title="显示势力">势</button>
+            </div>
+            <div class="map-legend" id="map-legend"></div>
+            <div class="map-compass" aria-hidden="true"><i class="compass-n">北</i><span></span></div>
+            <div class="map-tooltip" id="map-tooltip" hidden></div>
+            <div class="map-hint">拖动舆图 · 滚轮缩放 · 点击城池</div>
+          </div>
+          <div class="auto-strip" id="auto-strip" hidden>
+            <span class="auto-mark">史</span>
+            <span class="auto-copy"><b id="auto-title">史线自动推进</b><small id="auto-status">每刻二日 · 每月自动结算钱粮</small></span>
+            <span class="auto-ledger" id="auto-ledger"></span>
+            <button class="auto-pause" id="auto-pause">暂停</button>
+          </div>
+          <nav class="action-dock" id="action-dock" aria-label="行动"></nav>
+        </main>
+
+        <aside class="side-panel">
+          <div class="side-tabs" id="side-tabs">
+            <button data-tab="army" class="active">军府</button>
+            <button data-tab="city" class="hidden" id="tab-city-btn">城邑</button>
+            <button data-tab="territory">领地</button>
+            <button data-tab="suppress" id="tab-suppress-btn" class="hidden">平叛</button>
+            <button data-tab="court">朝堂</button>
+            <button data-tab="world">天下</button>
+          </div>
+          <div class="side-content" id="side-content"></div>
+          <div class="side-footer">
+            <span id="autosave-note">云卷云舒，天机自演</span>
+            <span class="footer-dot"></span>
+            <button id="btn-help" class="link-btn">如何游玩？</button>
+          </div>
+        </aside>
+      </div>
+      <div class="toast-layer" id="toast-layer" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <div id="modal-root" class="modal-root"></div>
+  <div id="battle-root" class="battle-root"></div>
+
+  <script src="js/version.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/director.js"></script>
+  <script src="js/actions.js"></script>
+  <script src="js/battle.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
+

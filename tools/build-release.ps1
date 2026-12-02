@@ -1,0 +1,178 @@
+﻿param(
+  [switch]$SkipTests,
+  [switch]$SkipDesktop
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+# 允许用 NODE_EXE 指定 Node；否则从 PATH 找。Windows PowerShell 5.1 下也避免依赖 npm。
+$node = $env:NODE_EXE
+if (-not $node -or -not (Test-Path $node)) {
+  $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+  if ($nodeCmd) { $node = $nodeCmd.Source }
+}
+if (-not $node -or -not (Test-Path $node)) {
+  throw '找不到 node.exe。请安装 Node.js 18+，或设置 NODE_EXE 指向 node.exe。'
+}
+
+$pkg = Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
+$version = $pkg.version
+$date = Get-Date -Format 'yyyy-MM-dd'
+$buildId = 'release-' + (Get-Date -Format 'yyyyMMdd-HHmm')
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$utf8Bom = New-Object System.Text.UTF8Encoding($true)
+
+if (-not $SkipTests) {
+  Write-Host '== 工程检查 =='
+  & $node tools/check.cjs
+  if ($LASTEXITCODE -ne 0) { throw 'check failed' }
+  Write-Host '== 回归测试 =='
+  & $node tests/run.cjs
+  if ($LASTEXITCODE -ne 0) { throw 'tests failed' }
+}
+
+Write-Host '== 构建 Web =='
+$env:BUILD_CHANNEL = 'release'
+$env:BUILD_ID = $buildId
+$env:BUILD_DATE = $date
+& $node tools/build-web.cjs
+if ($LASTEXITCODE -ne 0) { throw 'web build failed' }
+
+$web = Join-Path $root 'build\web'
+$dist = Join-Path $root 'dist'
+New-Item -ItemType Directory -Force -Path $dist | Out-Null
+
+function New-Zip($source, $destination) {
+  if (Test-Path $destination) { Remove-Item $destination -Force }
+  Compress-Archive -Path $source -DestinationPath $destination -CompressionLevel Optimal
+}
+
+$webZip = Join-Path $dist ("北魏枭雄-v$version-网页版.zip")
+if (Test-Path $webZip) { Remove-Item $webZip -Force }
+Compress-Archive -Path (Join-Path $web '*') -DestinationPath $webZip -CompressionLevel Optimal
+Write-Host "Web package -> $webZip"
+
+if (-not $SkipDesktop) {
+  Write-Host '== 重建内嵌 wwwroot =='
+  $embeddedZip = Join-Path $root 'desktop\Resources\wwwroot.zip'
+  New-Zip (Join-Path $web '*') $embeddedZip
+
+  Write-Host '== 发布桌面运行时 =='
+  $env:DOTNET_CLI_HOME = Join-Path $root '.dotnet-home'
+  $env:NUGET_PACKAGES = Join-Path $root '.nuget-packages'
+  $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
+  $env:DOTNET_NOLOGO = '1'
+  $desktopBuild = Join-Path $root 'build\desktop'
+  if (Test-Path $desktopBuild) { Remove-Item $desktopBuild -Recurse -Force }
+  dotnet publish (Join-Path $root 'desktop\BeiweiXiaoxiong.csproj') `
+    -c Release -r win-x64 --self-contained true `
+    -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=None `
+    -p:Version=$version -o $desktopBuild
+  if ($LASTEXITCODE -ne 0) { throw 'desktop publish failed' }
+
+  Copy-Item $web (Join-Path $desktopBuild 'wwwroot') -Recurse -Force
+
+  $portable = Join-Path $dist ("北魏枭雄-v$version-便携版")
+  if (Test-Path $portable) { Remove-Item $portable -Recurse -Force }
+  Copy-Item $desktopBuild $portable -Recurse -Force
+
+  Copy-Item (Join-Path $root 'README.md') (Join-Path $portable 'README.md') -Force
+  Copy-Item (Join-Path $root '如果打不开请看这里.txt') (Join-Path $portable '如果打不开请看这里.txt') -Force
+  foreach ($name in @('launch.ps1', 'fix_firewall.ps1')) {
+    $text = [System.IO.File]::ReadAllText((Join-Path $root $name), [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $portable $name), $text, $utf8Bom)
+  }
+
+  $launchCmd = Get-Content (Join-Path $root 'launch.cmd') -Raw
+  $fixCmd = Get-Content (Join-Path $root 'fix_firewall.cmd') -Raw
+  [System.IO.File]::WriteAllText((Join-Path $portable '启动游戏.cmd'), ($launchCmd.TrimEnd() -replace "`r?`n", "`r`n") + "`r`n", $utf8NoBom)
+  [System.IO.File]::WriteAllText((Join-Path $portable '修复防火墙并启动.cmd'), ($fixCmd.TrimEnd() -replace "`r?`n", "`r`n") + "`r`n", $utf8NoBom)
+
+  $launchNote = @"
+北魏枭雄 · 六镇风起 v$version
+Windows x64 单机版
+
+【启动】
+解压整个文件夹，双击 启动游戏.cmd 或 北魏枭雄.exe。
+请勿只移动 exe；需要同目录运行库与 wwwroot。
+
+【系统】
+需要 Microsoft Edge WebView2 Runtime。
+若防火墙/安全软件拦截，使用 修复防火墙并启动.cmd，或手动允许 WebView2。
+
+【存档】
+程序目录 userdata；目录只读时回退到本机应用数据目录。
+主存档损坏时会自动尝试上一份备份。
+
+【玩法】
+落子入局 = 手动推进；循史入局 = 史线自动推进。
+自动史线会暂停在剧情、战斗、守城与抉择处。
+在任时不可改投；辞官后可重新择主；自立后不可再以臣属身份投人。
+城邑页的“城中粮市”与“行商”弹层可买粮/卖粮。
+出征弹层可自定带兵人数；行商卡片可自定商队随行人数。
+募兵人数可直接输入，快捷数量仍保留。
+起家可选六镇，也可选建康、吴郡、会稽、京口，以江南士族身份入局。
+洛阳/建康陷落后会有地方盟军自立；将府可招贤、收降俘虏敌将；别部可独立调往他城。
+每个地区匪患有固定股数，剿尽不再生；自领城池需要声望、银钱、部曲与领城名额。
+自立后不能再自立；据五城可称王，据平城或州、都级城池可称帝。
+每座城世家各有亲疏，关系会影响粮税收入；巴蜀新增巴郡、涪陵、梓潼、遂宁、万州、利州、雅州。
+每支部曲有披甲率，高披甲会同时提高攻防；部曲详情可花银打造甲胄。
+自立后收入城市无上限；出征时可勾选一支或多支别部与主力合编。
+称王/称帝可自定国号；占据洛阳可奉傀儡皇帝，以圣旨收复城池或逼反守将。
+
+【版本】
+v$version · build $buildId
+"@
+  [System.IO.File]::WriteAllText((Join-Path $portable '启动说明.txt'), $launchNote, $utf8Bom)
+
+  $portableExe = Join-Path $portable '北魏枭雄.exe'
+  if (Test-Path (Join-Path $portable 'BeiweiXiaoxiong.exe')) {
+    Copy-Item (Join-Path $portable 'BeiweiXiaoxiong.exe') $portableExe -Force
+    Remove-Item (Join-Path $portable 'BeiweiXiaoxiong.exe') -Force
+  }
+  Remove-Item (Join-Path $portable 'userdata'), (Join-Path $portable 'startup.log') -Recurse -Force -ErrorAction SilentlyContinue
+
+  $portableZip = Join-Path $dist ("北魏枭雄-v$version-便携版.zip")
+  New-Zip $portable $portableZip
+
+  $steam = Join-Path $dist ("北魏枭雄-v$version-Steam仓库")
+  if (Test-Path $steam) { Remove-Item $steam -Recurse -Force }
+  Copy-Item $portable $steam -Recurse -Force
+  Remove-Item (Join-Path $steam '启动游戏.cmd'),(Join-Path $steam '修复防火墙并启动.cmd'),(Join-Path $steam 'launch.ps1'),(Join-Path $steam 'fix_firewall.ps1'),(Join-Path $steam 'README.md'),(Join-Path $steam '启动说明.txt'),(Join-Path $steam '如果打不开请看这里.txt') -Force -ErrorAction SilentlyContinue
+  $steamExe = Join-Path $steam 'BeiweiXiaoxiong.exe'
+  Copy-Item (Join-Path $steam '北魏枭雄.exe') $steamExe -Force
+  Remove-Item (Join-Path $steam '北魏枭雄.exe') -Force
+  $steamReadme = @"
+北魏枭雄 · 六镇风起 v$version
+Steam depot 构建
+
+启动：BeiweiXiaoxiong.exe
+依赖：Microsoft Edge WebView2 Runtime
+存档：程序目录 userdata；目录只读时回退到本机应用数据目录。
+说明：未接入 Steamworks SDK/成就/云存档/AppID；上传前请在 Steamworks 配置启动项。
+构建：$buildId
+"@
+  [System.IO.File]::WriteAllText((Join-Path $steam 'README.txt'), $steamReadme, $utf8NoBom)
+  $steamZip = Join-Path $dist ("北魏枭雄-v$version-Steam仓库.zip")
+  New-Zip $steam $steamZip
+
+  # 保持桌面快捷方式指向的活动目录为最新版。
+  $live = Join-Path $dist '北魏枭雄'
+  if (Test-Path $live) { Remove-Item $live -Recurse -Force }
+  Copy-Item $portable $live -Recurse -Force
+
+  $hashLines = @()
+  foreach ($file in @($webZip, $portableZip, $steamZip)) {
+    $hash = Get-FileHash $file -Algorithm SHA256
+    $hashLines += ("{0}  {1}" -f $hash.Hash, (Split-Path $file -Leaf))
+  }
+  [System.IO.File]::WriteAllLines((Join-Path $dist 'SHA256SUMS.txt'), $hashLines, $utf8Bom)
+
+  Write-Host "Portable -> $portableZip"
+  Write-Host "Steam   -> $steamZip"
+}
+
+Write-Host '== 发布完成 =='
+Write-Host "版本：v$version  build $buildId"

@@ -1,0 +1,10 @@
+{
+  "title": "北魏枭雄：六镇风起",
+  "slug": "beiwei-xiaoxiong",
+  "orientation": "landscape",
+  "description": "A historical sandbox strategy game set during the Six Garrisons Revolt of 524 AD. Raise armies, govern cities, recruit generals, and choose whether to serve a lord, break away, or claim the imperial throne.",
+  "controls": "Mouse or touch to pan the map, select cities, armies and actions. Keyboard: S save, H help, Esc close panels. Use the 军府 drawer on small screens.",
+  "category": "strategy",
+  "platforms": "both",
+  "ai_author": "DeepSeek,deepseek-flash"
+}

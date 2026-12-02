@@ -1,0 +1,17 @@
+{
+  "name": "beiwei-xiaoxiong",
+  "version": "0.20.0",
+  "private": true,
+  "description": "北魏枭雄·六镇风起 — 六镇历史沙盒策略游戏",
+  "scripts": {
+    "check": "node tools/check.cjs",
+    "test": "node tests/run.cjs",
+    "verify": "node tools/check.cjs && node tests/run.cjs",
+    "build:web": "node tools/build-web.cjs",
+    "build:release": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-release.ps1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
+

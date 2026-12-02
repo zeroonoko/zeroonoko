@@ -1,0 +1,472 @@
+'use strict';
+/* 无 DOM 核心回归测试：数据、仕途、存档、平叛、月结与历史事件。 */
+const assert = require('assert');
+const { loadWorld } = require('../tools/lib/load.cjs');
+const { validateData } = require('../tools/validate-data.cjs');
+
+const { BW, store, storage } = loadWorld();
+const S = BW.State;
+const D = BW.Director;
+
+let passed = 0;
+const failures = [];
+
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  ok  ${name}`);
+  } catch (e) {
+    failures.push({ name, error: e });
+    console.error(`  FAIL ${name}\n       ${e.message}`);
+  }
+}
+
+function newGame() {
+  storage.localStorage.clear();
+  return S.newGame({ name: '李敢', townId: 'huaishuo', originId: 'soldier' });
+}
+
+function joinedGame() {
+  const st = newGame();
+  assert.strictEqual(S.joinFaction(st, 'wei').ok, true);
+  return st;
+}
+
+function rebelSetup(st) {
+  st.world.rebellionTriggered = true;
+  st.world.liuzhenActive = true;
+  st.player.merit = 20;
+  st.court.merit = 20;
+  S.activateFaction(st, 'liuzhen');
+  if (!S.isAtWar(st, 'wei', 'liuzhen')) S.declareWar(st, 'wei', 'liuzhen', '测试平叛');
+  for (const id of ['woye', 'fuming', 'rouxuan']) {
+    S.setCityFaction(st, id, 'liuzhen');
+    S.getCity(st, id).garrison = 300;
+  }
+}
+
+(async () => {
+  console.log('北魏枭雄 · 工程回归测试');
+
+  await test('世界数据完整且引用有效', () => {
+    const errors = validateData(BW);
+    assert.deepStrictEqual(errors, []);
+  });
+
+  await test('新游戏初始化与六镇出生地', () => {
+    const st = newGame();
+    assert.strictEqual(st.date.year, 524);
+    assert.strictEqual(st.phase, 'play');
+    assert.strictEqual(st.locationId, 'huaishuo');
+    assert.strictEqual(st.player.joinedOnce, false);
+    assert.strictEqual(S.totalTroops(st), 0);
+    assert.ok(S.currentObjective(st).includes('募'));
+  });
+
+  await test('早期边镇任务不依赖自领城池', () => {
+    const st = newGame();
+    D.ensure(st);
+    const day = S.dayIndex(st);
+    for (const key of D.allEventKeys) {
+      if (!D.earlyTaskKeys.includes(key)) st.story.eventsSeen[key] = day;
+    }
+    const ev = D.buildLocal(st, {});
+    assert.ok(ev, '应至少刷出一个边镇任务');
+    assert.ok(D.earlyTaskKeys.includes(ev.key), `刷出了非早期任务：${ev.key}`);
+    assert.ok(ev.tags.includes('边镇任务'));
+    assert.ok(S.territories(st).length === 0);
+  });
+
+  await test('江南士族可在建康起家并投效萧梁', () => {
+    assert.ok(BW.CITIES.filter((c) => c.faction === 'liang').length >= 20);
+    const st = S.newGame({ name: '顾言', townId: 'jiankang', originId: 'jiangnan' });
+    assert.strictEqual(st.player.faction, 'liang');
+    assert.strictEqual(st.player.originId, 'jiangnan');
+    assert.strictEqual(st.player.title, '江左士人');
+    assert.ok(st.knownCities.includes('wujun'));
+    assert.ok(S.canRecruitAt(st, S.currentCity(st)).ok);
+    assert.strictEqual(S.stageName(st), '江左风尘');
+    const intro = D.intro(st);
+    assert.strictEqual(intro.title, '江左风起');
+    assert.ok(intro.tags.includes('江左'));
+    assert.ok(st.player.fame >= 6, '江南士族的门第应覆盖投梁声望门槛');
+    assert.strictEqual(S.canJoinFaction(st).ok, true);
+    const joined = S.joinFaction(st, 'liang');
+    assert.strictEqual(joined.ok, true, joined.reason);
+    assert.strictEqual(st.court.liegeFaction, 'liang');
+  });
+
+  await test('旧存档会补入新增的江南城池', () => {
+    const st = newGame();
+    st.cities = st.cities.filter((c) => c.id !== 'wujun');
+    st.cityIndex = {};
+    st.cities.forEach((c) => { st.cityIndex[c.id] = c; });
+    const migrated = S.migrate(st);
+    assert.ok(migrated.cityIndex.wujun, '应补入吴郡');
+    assert.ok(migrated.cities.some((c) => c.id === 'kuaiji'), '应补入会稽');
+  });
+
+  await test('都城陷落后地方军团抱团自立并共讨占都者', () => {
+    const st = newGame();
+    S.setCityFaction(st, 'luoyang', 'liang');
+    assert.ok(st.world.capitalFall.luoyang, '应记录洛阳陷落');
+    assert.ok(st.world.coalitions.length >= 3, '应生成多个地方军团');
+    assert.ok(st.world.coalitions.every((c) => c.targetFaction === 'liang'));
+    assert.ok(st.world.coalitions.every((c) => st.factions[c.factionId]?.active));
+    const count = st.world.coalitions.length;
+    S.setCityFaction(st, 'luoyang', 'liang');
+    assert.strictEqual(st.world.coalitions.length, count, '同一都城只触发一次');
+  });
+
+  await test('地区匪患有限，清完不会再生', () => {
+    const st = newGame();
+    const region = S.currentCity(st).region;
+    const before = S.banditInfo(st, region);
+    assert.ok(before.total >= 2);
+    const first = S.clearBandit(st, region);
+    assert.strictEqual(first.ok, true);
+    assert.strictEqual(S.banditInfo(st, region).remaining, before.remaining - 1);
+    for (let i = 0; i < 10; i++) S.clearBandit(st, region);
+    assert.strictEqual(S.banditInfo(st, region).remaining, 0);
+    assert.strictEqual(S.clearBandit(st, region).ok, false);
+  });
+
+  await test('领兵大将会增益部曲，且可独立分兵调往他城', () => {
+    const st = newGame();
+    st.player.rank = 3;
+    S.addUnit(st, { type: '步', size: 300, cityId: st.locationId });
+    const g = S.generateGeneral(st, { seed: 'test-general', traitId: 'vanguard' });
+    assert.strictEqual(S.addGeneral(st, g).ok, true);
+    assert.strictEqual(S.assignGeneral(st, g.id).ok, true);
+    const bonus = S.generalBonus(st);
+    assert.ok(bonus.general && bonus.attack > 0 && bonus.defense > 0);
+    const powerBefore = S.playerFieldPower(st);
+    assert.ok(powerBefore > 0);
+    const split = S.splitArmy(st, 100, { generalId: g.id });
+    assert.strictEqual(split.ok, true);
+    assert.strictEqual(S.totalTroops(st), 200);
+    assert.strictEqual(S.detachmentTroops(st), 100);
+    const dest = st.knownCities.find((id) => id !== st.locationId && S.getCity(st, id)?.faction === st.player.faction);
+    assert.ok(dest, '应有可调往的同势力城池');
+    const sent = S.sendDetachment(st, split.detachment.id, dest);
+    assert.strictEqual(sent.ok, true);
+    S.advanceDetachments(st, sent.days);
+    assert.strictEqual(split.detachment.status, '驻守');
+    assert.strictEqual(split.detachment.locationId, dest);
+  });
+
+  await test('自领城池需要声望、银钱与部曲，且受领城上限限制', () => {
+    const st = newGame();
+    const city = S.currentCity(st);
+    const weak = S.claimCityCheck(st, city);
+    assert.strictEqual(weak.ok, false);
+    st.player.fame = 8;
+    st.resources.silver = 200;
+    st.player.rank = 3;
+    S.addUnit(st, { type: '步', size: 180, cityId: city.id });
+    const ready = S.claimCityCheck(st, city);
+    assert.strictEqual(ready.ok, true, ready.reasons.join('；'));
+    assert.ok(ready.cost > 0);
+  });
+
+  await test('自立后关闭自立选项，并可按城池数称王称帝', () => {
+    const st = newGame();
+    st.player.fame = 30;
+    st.player.rank = 3;
+    st.resources.silver = 1000;
+    S.addUnit(st, { type: '步', size: 240, cityId: st.locationId });
+    S.installGovernor(st, st.locationId, 'player');
+    assert.strictEqual(S.canIndependence(st).ok, true);
+    assert.strictEqual(S.declareIndependence(st).ok, true);
+    assert.strictEqual(st.player.faction, 'player');
+    assert.strictEqual(S.canIndependence(st).ok, false, '自立后不能再自立');
+    ['woye', 'huaishuo', 'wuchuan', 'fuming', 'pingcheng'].forEach((id) => {
+      const city = S.getCity(st, id);
+      if (!city) return;
+      city.faction = 'player';
+      city.governor = 'player';
+    });
+    assert.ok(S.canClaimKingdom(st).ok, S.canClaimKingdom(st).reasons.join('；'));
+    assert.strictEqual(S.claimKingdom(st).ok, true);
+    assert.strictEqual(st.player.kingdom, true);
+    assert.ok(S.canClaimEmpire(st).ok, S.canClaimEmpire(st).reasons.join('；'));
+    assert.strictEqual(S.claimEmpire(st).ok, true);
+    assert.strictEqual(st.player.empire, true);
+    assert.ok(st.player.title.endsWith('皇帝'));
+  });
+
+  await test('自立后领城上限足以支撑五城称王，独立攻城会计入治下', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    assert.ok(S.maxTerritories(st) >= 5, `领城上限 ${S.maxTerritories(st)}`);
+    const city = S.getCity(st, 'woye');
+    S.captureCity(st, 'woye', { faction: 'player', playerLed: true });
+    assert.strictEqual(city.governor, 'player');
+    assert.ok(S.territories(st).some((c) => c.id === 'woye'));
+  });
+
+  await test('自立后收入城市无上限，出征可合编多支别部', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    assert.strictEqual(S.maxTerritories(st), 9999);
+    st.player.rank = 3;
+    S.addUnit(st, { type: '步', size: 300, cityId: st.locationId });
+    const split = S.splitArmy(st, 100, {});
+    assert.strictEqual(split.ok, true);
+    assert.strictEqual(S.detachmentTroops(st), 100);
+    const merged = S.mergeArmiesForCampaign(st, [split.detachment.id]);
+    assert.strictEqual(merged.ok, true);
+    assert.strictEqual(st.detachments.length, 0);
+    assert.strictEqual(S.totalTroops(st), 300);
+  });
+
+  await test('称王称帝可自定国号', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    st.player.fame = 40;
+    st.player.rank = 4;
+    st.resources.silver = 1000;
+    ['woye', 'huaishuo', 'wuchuan', 'fuming', 'pingcheng'].forEach((id) => {
+      const city = S.getCity(st, id);
+      if (city) { city.faction = 'player'; city.governor = 'player'; }
+    });
+    assert.strictEqual(S.claimKingdom(st, '大燕').ok, true);
+    assert.strictEqual(st.player.dynastyName, '大燕');
+    assert.strictEqual(st.player.title, '大燕王');
+    assert.ok(st.factions.player.name.includes('大燕'));
+    assert.strictEqual(S.claimEmpire(st, '大夏').ok, true);
+    assert.strictEqual(st.player.dynastyName, '大夏');
+    assert.strictEqual(st.player.title, '大夏皇帝');
+    assert.strictEqual(st.factions.player.name, '大夏朝');
+  });
+
+  await test('占据洛阳可立傀儡皇帝，北魏势力暂不敌对，圣旨可收复或逼反城池', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    st.player.fame = 20;
+    st.resources.silver = 500;
+    const luoyang = S.getCity(st, 'luoyang');
+    luoyang.faction = 'player';
+    luoyang.governor = 'player';
+    assert.strictEqual(S.canInstallPuppet(st).ok, true, S.canInstallPuppet(st).reasons.join('；'));
+    assert.strictEqual(S.installPuppet(st, '元钊').ok, true);
+    assert.strictEqual(st.world.puppetEmperor.active, true);
+    assert.strictEqual(st.world.puppetEmperor.name, '元钊');
+    st.world.wars.push(['player', 'wei']);
+    assert.strictEqual(S.isAtWar(st, 'player', 'wei'), false, '傀儡奉迎期间北魏不应视为敌人');
+    const edict = S.issueEdict(st, 'woye');
+    assert.strictEqual(edict.ok, true, edict.reason);
+    assert.strictEqual(st.world.puppetEmperor.edicts, 1);
+    assert.ok(edict.chance > 0);
+    if (!edict.success) assert.ok(st.cityIndex.woye.faction !== 'player');
+  });
+
+  await test('世家分族关系会改变粮食收入系数', () => {
+    const st = newGame();
+    const city = S.currentCity(st);
+    S.ensureClanRelations(city);
+    const clan = city.gentryClans[0];
+    S.adjustClanRelation(st, city, clan, -80);
+    const low = S.gentryGrainFactor(city);
+    S.adjustClanRelation(st, city, clan, 160);
+    const high = S.gentryGrainFactor(city);
+    assert.ok(high > low, `${high} should exceed ${low}`);
+    assert.ok(city.clanRelations[clan] > city.gentryRelation);
+  });
+
+  await test('巴蜀新增城市与道路完整', () => {
+    const bashu = BW.CITIES.filter((c) => c.region === '巴蜀');
+    assert.ok(bashu.length >= 10, `巴蜀城池 ${bashu.length}`);
+    ['bajun', 'fuling', 'zitong', 'suining', 'wanzhou', 'lizhou', 'yaan'].forEach((id) => {
+      assert.ok(BW.CITY_BY_ID[id], `缺少 ${id}`);
+      assert.ok(BW.ROAD_ADJ[id]?.length, `${id} 无道路`);
+    });
+  });
+
+  await test('新军有披甲率，打造甲胄会提高攻防加成', () => {
+    const st = newGame();
+    const unit = S.makeUnit(st, { type: '步', size: 100, cityId: st.locationId });
+    assert.ok(unit.armor > 0 && unit.armor <= 95);
+    st.player.rank = 3;
+    S.addUnit(st, { type: '步', size: 100, cityId: st.locationId, armor: unit.armor });
+    st.resources.silver = 300;
+    const before = st.army.units[0].armor;
+    const r = S.upgradeUnitArmor(st, st.army.units[0].id);
+    assert.strictEqual(r.ok, true, r.reason);
+    assert.strictEqual(st.army.units[0].armor, before + 5);
+    assert.ok(r.cost > 0);
+    assert.ok(S.armyArmor(st) >= before);
+    assert.ok(S.armorAttackMultiplier(80) > S.armorAttackMultiplier(20));
+    assert.ok(S.armorDefenseMultiplier(80) > S.armorDefenseMultiplier(20));
+  });
+
+  await test('募兵可按自定义人数成军', () => {
+    const st = newGame();
+    const before = S.totalTroops(st);
+    const result = S.recruit(st, 37, '步');
+    assert.strictEqual(result.ok, true, result.reason);
+    assert.strictEqual(result.size, 37);
+    assert.strictEqual(S.totalTroops(st) - before, 37);
+    assert.ok(st.resources.silver < 45);
+  });
+
+  await test('投主后在任时不能改投，事件选项被锁定', () => {
+    const st = joinedGame();
+    assert.strictEqual(st.player.joinedOnce, true);
+    S.activateFaction(st, 'liuzhen');
+    assert.strictEqual(S.canJoinFaction(st).ok, false);
+    const again = S.joinFaction(st, 'liuzhen');
+    assert.strictEqual(again.ok, false);
+    assert.ok(again.reason.includes('麾下'));
+    assert.strictEqual(D.checkReq(st, { unjoined: true }).ok, false);
+  });
+
+  await test('辞官后可以重新择主', () => {
+    const st = joinedGame();
+    const leave = S.leaveFaction(st);
+    assert.strictEqual(leave.ok, true);
+    assert.strictEqual(st.court.liege, null);
+    assert.strictEqual(S.canJoinFaction(st).ok, true);
+    assert.strictEqual(D.checkReq(st, { unjoined: true }).ok, true);
+    S.activateFaction(st, 'liuzhen');
+    const rejoin = S.joinFaction(st, 'liuzhen');
+    assert.strictEqual(rejoin.ok, true, rejoin.reason);
+    assert.strictEqual(st.court.liegeFaction, 'liuzhen');
+    assert.strictEqual(S.canJoinFaction(st).ok, false);
+  });
+
+  await test('自立后不能以臣属身份再投他人', () => {
+    const st = joinedGame();
+    st.player.faction = 'player';
+    st.court.liege = null;
+    const can = S.canJoinFaction(st);
+    assert.strictEqual(can.ok, false);
+    assert.ok(can.reason.includes('自立'));
+  });
+
+  await test('存档损坏时从自动备份恢复', () => {
+    const st = newGame();
+    const originalFame = st.player.fame;
+    assert.strictEqual(S.save(st), true);
+    st.player.fame = 17;
+    assert.strictEqual(S.save(st), true);
+    store[BW.SAVE_KEY] = '{broken json';
+    const loaded = S.load();
+    assert.ok(loaded, '应能从备份读取');
+    assert.strictEqual(loaded.player.fame, originalFame, '备份应为第一份存档');
+    assert.strictEqual(loaded.ui.recoveredFromBackup, true);
+  });
+
+  await test('平叛请缨、收复贼城与功成奖励', () => {
+    const st = joinedGame();
+    rebelSetup(st);
+    const can = S.canRequestSuppression(st);
+    assert.strictEqual(can.ok, true, can.reason);
+    const started = S.startSuppression(st);
+    assert.strictEqual(started.ok, true, started.reason);
+    assert.ok(S.totalTroops(st) >= 300);
+    assert.ok(S.suppressionTabVisible(st));
+    assert.ok(st.world.suppression.active);
+    for (const id of ['woye', 'fuming', 'rouxuan']) {
+      const cap = S.captureCity(st, id, { faction: st.player.faction, governor: null, playerLed: true });
+      assert.strictEqual(cap.ok, true);
+    }
+    assert.strictEqual(st.world.suppression.active, false);
+    assert.strictEqual(st.world.suppression.completed, true);
+    assert.strictEqual(st.court.appointment, '平叛都督');
+    assert.ok(st.resources.silver >= 500);
+  });
+
+  await test('存档/读档保留平叛与投主状态', () => {
+    const st = joinedGame();
+    rebelSetup(st);
+    st.player.merit = 20;
+    S.startSuppression(st);
+    S.captureCity(st, 'woye', { faction: st.player.faction, governor: null, playerLed: true });
+    assert.strictEqual(S.save(st), true);
+    const loaded = S.load();
+    assert.ok(loaded);
+    assert.strictEqual(loaded.player.joinedOnce, true);
+    assert.strictEqual(loaded.world.suppression.active, true);
+    assert.ok(loaded.world.suppression.progress > 0);
+    assert.strictEqual(loaded.buildVersion, BW.BUILD.version);
+  });
+
+  await test('六镇之乱大事件能改变世界并留下因果', async () => {
+    const st = joinedGame();
+    st.world.pendingMajor = 'six_garrisons';
+    const ev = await D.next(st, { force: true });
+    assert.ok(ev && ev.key === 'major_six_garrisons');
+    const result = await D.resolve(st, ev, 0);
+    assert.strictEqual(result.ok, true, result.reason);
+    assert.strictEqual(st.world.rebellionTriggered, true);
+    assert.strictEqual(S.getCity(st, 'woye').faction, 'liuzhen');
+    assert.ok(S.isAtWar(st, 'wei', 'liuzhen'));
+    assert.ok(st.story.chapter.includes('六镇') || st.story.chapter.includes('烽'));
+  });
+
+  await test('月结自动扣军饷军粮并记录月报', () => {
+    const st = joinedGame();
+    st.court.liege = null;
+    st.court.liegeFaction = null;
+    st.court.liegeName = '';
+    st.resources.grain = 500;
+    st.resources.silver = 500;
+    const before = { silver: st.resources.silver, grain: st.resources.grain };
+    const reports = S.monthTick(st);
+    assert.ok(Array.isArray(reports));
+    assert.ok(st.resources.silver < before.silver);
+    assert.ok(st.resources.grain < before.grain);
+    assert.ok(st.army.units.length > 0);
+  });
+
+  await test('粮市买粮卖粮会改变银、军仓与城中仓廪', () => {
+    const st = joinedGame();
+    const city = S.currentCity(st);
+    city.granary = 1000;
+    city.maxGranary = Math.max(city.maxGranary, 2000);
+    st.resources.silver = 200;
+    st.resources.grain = 50;
+    const before = { silver: st.resources.silver, grain: st.resources.grain, city: city.granary };
+    const info = S.grainMarket(st, city);
+    assert.ok(info.buyMax > 0);
+    const buy = S.tradeGrain(st, city.id, 'buy', 10);
+    assert.strictEqual(buy.ok, true, buy.reason);
+    assert.ok(st.resources.silver < before.silver);
+    assert.strictEqual(st.resources.grain, before.grain + 10);
+    assert.strictEqual(city.granary, before.city - 10);
+    const sell = S.tradeGrain(st, city.id, 'sell', 5);
+    assert.strictEqual(sell.ok, true, sell.reason);
+    assert.ok(st.resources.silver > 0);
+    assert.strictEqual(st.resources.grain, before.grain + 5);
+    assert.strictEqual(city.granary, before.city - 5);
+  });
+
+  await test('出征兵力会限制野战与劝降评估', () => {
+    const st = joinedGame();
+    const city = S.currentCity(st);
+    const full = S.playerFieldPower(st);
+    const part = S.playerFieldPower(st, 100);
+    assert.ok(full > 0);
+    assert.ok(part > 0 && part < full);
+    const a = S.surrenderAssessment(st, city, { forceSize: 100 });
+    assert.ok(a.fieldPower <= part);
+  });
+
+  await test('自动史线的关键状态可序列化', () => {
+    const st = joinedGame();
+    st.ui.autoTimeline = true;
+    st.ui.historyLine = true;
+    assert.strictEqual(S.save(st), true);
+    const loaded = S.load();
+    assert.strictEqual(loaded.ui.autoTimeline, true);
+    assert.strictEqual(loaded.ui.historyLine, true);
+  });
+
+  console.log(`\n通过 ${passed} 项，失败 ${failures.length} 项。`);
+  if (failures.length) process.exit(1);
+})().catch((e) => {
+  console.error('测试运行器异常：', e);
+  process.exit(1);
+});

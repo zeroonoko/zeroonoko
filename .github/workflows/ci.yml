@@ -1,0 +1,27 @@
+name: verify
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  web-core:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Check syntax, version and world data
+        run: node tools/check.cjs
+      - name: Core regression tests
+        run: node tests/run.cjs
+      - name: Build static web
+        run: node tools/build-web.cjs
+        env:
+          BUILD_CHANNEL: ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-build
+          path: build/web

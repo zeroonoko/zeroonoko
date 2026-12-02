@@ -1,0 +1,3131 @@
+/* 北魏枭雄 · 六镇风起 — 界面与交互 */
+(function () {
+  'use strict';
+  const BW = (window.BW = window.BW || {});
+  const U = BW.Utils;
+  const S = BW.State;
+  const A = BW.Actions;
+  const D = BW.Director;
+  const UI = (BW.UI = {});
+
+  UI.settings = {
+    aiMode: 'local',
+    endpoint: '/api/director',
+    reduceMotion: false,
+    fontSize: 'normal',
+  };
+  UI.activeTab = 'army';
+  UI.selectedCityId = null;
+  UI.eventOpen = false;
+  UI._modalState = null;
+  UI._lastCharSig = '';
+  UI._gameOverShown = false;
+  UI._afterTimeLock = false;
+  UI.auto = {
+    timer: null,
+    running: false,
+    busy: false,
+    lastEventCheck: 0,
+    saveDay: 0,
+    speed: 2,
+  };
+
+  const byId = U.byId;
+  const esc = U.escapeHTML;
+
+  /* ------------------------------------------------------------------ */
+  /* 主角立绘                                                           */
+  /* ------------------------------------------------------------------ */
+  UI.heroArt = function (accent = '#b84c38', gold = '#d7b875') {
+    return `
+      <svg class="hero-svg" viewBox="0 0 320 480" role="img" aria-label="边镇武将">
+        <defs>
+          <linearGradient id="heroCloak" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#20251f"/>
+            <stop offset="0.55" stop-color="#161b16"/>
+            <stop offset="1" stop-color="#0e130f"/>
+          </linearGradient>
+          <linearGradient id="heroArmor" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#45483c"/>
+            <stop offset="0.5" stop-color="#2d3128"/>
+            <stop offset="1" stop-color="#1a1e19"/>
+          </linearGradient>
+          <linearGradient id="heroCloakEdge" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="${accent}" stop-opacity="0.55"/>
+            <stop offset="1" stop-color="${accent}" stop-opacity="0.04"/>
+          </linearGradient>
+          <linearGradient id="heroSteel" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#a7a595"/>
+            <stop offset="0.4" stop-color="#dedac4"/>
+            <stop offset="0.55" stop-color="#6b6f63"/>
+            <stop offset="1" stop-color="#c3c0ab"/>
+          </linearGradient>
+        </defs>
+        <g class="hero-aura">
+          <circle cx="160" cy="260" r="135" fill="none" stroke="${gold}" stroke-opacity="0.12"/>
+          <circle cx="160" cy="260" r="158" fill="none" stroke="${gold}" stroke-opacity="0.045"/>
+          <path d="M160 84 L169 99 L160 114 L151 99 Z" fill="${gold}" fill-opacity="0.26"/>
+        </g>
+        <g class="hero-cloak-back">
+          <path d="M142 126 C86 154 53 222 25 294 C13 330 7 371 17 414 C31 435 52 444 71 443 C64 403 83 354 114 316 C139 286 154 251 164 218 Z" fill="url(#heroCloak)"/>
+          <path d="M156 132 C205 158 244 219 269 286 C282 322 291 366 286 416 C278 436 260 446 243 443 C245 395 229 351 207 318 C186 286 170 252 164 218 Z" fill="url(#heroCloak)" opacity="0.94"/>
+          <path d="M32 407 C50 374 78 344 111 319 C96 354 82 388 75 434 C57 434 42 424 32 407 Z" fill="url(#heroCloakEdge)"/>
+          <path d="M277 406 C263 371 239 344 208 318 C220 356 233 390 239 438 C255 437 269 425 277 406 Z" fill="url(#heroCloakEdge)"/>
+        </g>
+        <g class="hero-body">
+          <path d="M126 376 L120 458 L151 458 L159 392 L170 392 L178 458 L210 458 L202 374 Z" fill="#171b16"/>
+          <path d="M123 389 L148 389 L148 457 L128 457 Z" fill="#22271f"/>
+          <path d="M178 389 L203 389 L201 457 L180 457 Z" fill="#22271f"/>
+          <path d="M116 456 L151 456 L151 470 L110 470 Z" fill="#11150f"/>
+          <path d="M176 456 L211 456 L220 470 L176 470 Z" fill="#11150f"/>
+          <path d="M117 270 C113 310 115 353 124 386 L200 386 C208 350 211 309 207 270 Z" fill="url(#heroArmor)"/>
+          <path d="M126 292 L198 292 L202 340 L191 355 L132 355 L120 338 Z" fill="#33372d"/>
+          <path d="M128 294 L158 294 L158 352 L132 352 L122 336 Z" fill="${accent}" fill-opacity="0.22"/>
+          <path d="M160 294 L160 356" stroke="${gold}" stroke-opacity="0.28" stroke-width="1.2"/>
+          <path d="M121 338 L128 367 M199 338 L192 367 M127 385 L195 385" stroke="${gold}" stroke-opacity="0.3" stroke-width="1"/>
+          <path d="M118 267 C100 276 87 294 80 318 C75 337 77 353 87 365 C99 363 110 353 115 338 L124 295 Z" fill="#2b2f27"/>
+          <path d="M207 267 C225 276 238 294 245 318 C250 337 248 353 238 365 C226 363 215 353 210 338 L201 295 Z" fill="#2b2f27"/>
+          <path d="M84 318 C99 310 111 309 124 314 L120 340 C108 346 96 343 86 333 Z" fill="#3d4035"/>
+          <path d="M243 318 C228 310 216 309 203 314 L207 340 C219 346 231 343 241 333 Z" fill="#3d4035"/>
+          <path d="M108 258 C116 242 131 234 160 234 C189 234 204 242 212 258 C205 278 192 288 160 288 C128 288 115 278 108 258 Z" fill="#2f342b"/>
+          <path d="M118 264 C130 250 144 243 160 243 C176 243 190 250 202 264 L197 294 C186 282 174 277 160 277 C146 277 134 282 123 294 Z" fill="#393b2d"/>
+          <path d="M125 268 C137 258 148 254 160 254 C172 254 183 258 195 268" fill="none" stroke="#917d54" stroke-opacity="0.35" stroke-width="1.4"/>
+          <path d="M132 292 L160 303 L188 292 L192 306 L160 316 L128 306 Z" fill="#272c22" stroke="#756344" stroke-opacity="0.4"/>
+          <path d="M224 301 L286 241" stroke="url(#heroSteel)" stroke-width="5.5" stroke-linecap="round"/>
+          <path d="M284 241 L293 232 L289 245 Z" fill="#dedac4"/>
+          <path d="M219 306 L236 291 L251 305 L234 321 Z" fill="#4c4434" stroke="${gold}" stroke-opacity="0.5"/>
+          <path d="M150 221 L160 212 L170 221 L167 248 L153 248 Z" fill="#a2856b"/>
+        </g>
+        <g class="hero-head">
+          <path d="M150 192 L170 192 L174 236 L146 236 Z" fill="#6f5746"/>
+          <path d="M143 166 C143 152 150 144 160 144 C170 144 177 152 177 166 L174 198 C172 211 166 218 160 218 C154 218 148 211 146 198 Z" fill="#4b493d"/>
+          <path d="M143 164 C146 149 152 143 160 143 C168 143 174 149 177 164 L175 176 L145 176 Z" fill="#29261f" opacity="0.96"/>
+          <path d="M146 194 C151 202 167 202 174 194 L172 208 C167 216 153 216 148 208 Z" fill="#353329" opacity="0.86"/>
+          <path d="M147 187 Q160 193 173 187 L172 199 Q160 205 148 199 Z" fill="#3b392e" stroke="#8d764b" stroke-opacity="0.45" stroke-width="0.9"/>
+          <path d="M160 177 L160 195" stroke="#211f19" stroke-width="1.1"/>
+          <path d="M152 203 C157 206 163 206 168 203" fill="none" stroke="#7e6b4b" stroke-opacity="0.5" stroke-width="1.1"/>
+          <path d="M139 159 C133 177 136 202 148 219 L155 207 L151 172 Z" fill="#242a21" stroke="#726143" stroke-width="1"/>
+          <path d="M181 159 C187 177 184 202 172 219 L165 207 L169 172 Z" fill="#242a21" stroke="#726143" stroke-width="1"/>
+          <path d="M132 163 C132 138 144 122 160 118 C176 122 188 138 188 163 L184 175 L178 163 L142 163 L136 175 Z" fill="#2d3228" stroke="#8c7449" stroke-width="1.2"/>
+          <path d="M139 151 C145 137 152 129 160 128 C168 129 175 137 181 151" fill="none" stroke="#a48a58" stroke-width="1.5"/>
+          <path d="M160 118 C156 105 161 93 174 86 C168 102 171 111 180 117" fill="none" stroke="#a94b38" stroke-width="8" stroke-linecap="round"/>
+          <path d="M142 166 Q160 158 178 166 L177 177 Q160 170 143 177 Z" fill="#151a14"/>
+          <path d="M150 178 Q156 175 161 178" fill="none" stroke="#c6a66d" stroke-width="1.3" opacity="0.72"/>
+          <path d="M166 178 Q170 176 174 178" fill="none" stroke="#c6a66d" stroke-width="1" opacity="0.42"/>
+          <path d="M160 181 L158 193 L162 194" fill="none" stroke="#624a38" stroke-width="1.3"/>
+          <path d="M153 202 C158 205 163 205 168 202" fill="none" stroke="#55402f" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M151 206 C153 218 157 225 160 228 C163 225 167 218 169 206 C165 211 155 211 151 206 Z" fill="#2d251d"/>
+          <path d="M138 212 C129 219 125 230 129 240 C143 234 152 232 160 232 C168 232 178 234 191 240 C195 230 191 219 182 212 Z" fill="#242920" stroke="#715f42" stroke-width="1"/>
+          <path d="M104 258 C114 240 132 230 160 230 C188 230 206 240 216 258 C207 270 194 276 182 278 C173 264 167 258 160 258 C153 258 147 264 138 278 C126 276 113 270 104 258 Z" fill="#37382b"/>
+          <path d="M110 254 C122 244 137 239 160 239 C183 239 198 244 210 254" fill="none" stroke="#7e7055" stroke-width="2" opacity="0.6"/>
+          <path d="M111 266 C121 259 133 261 139 271 L134 289 C126 285 117 280 112 273 Z" fill="#34372b" stroke="#8b744b" stroke-opacity="0.45"/>
+          <path d="M209 266 C199 259 187 261 181 271 L186 289 C194 285 203 280 208 273 Z" fill="#34372b" stroke="#8b744b" stroke-opacity="0.45"/>
+          <path d="M132 227 L160 216 L188 227 L184 244 L160 235 L136 244 Z" fill="#4b4231" opacity="0.55"/>
+        </g>
+        <g class="hero-scarf">
+          <path d="M135 238 C156 248 176 250 202 242 C212 238 221 235 232 237 C214 258 190 269 163 269 C148 269 137 264 128 257 Z" fill="${accent}" fill-opacity="0.34"/>
+          <path d="M197 245 C218 246 240 240 257 226 C245 253 223 266 199 269 Z" fill="${accent}" fill-opacity="0.20"/>
+        </g>
+        <g class="hero-dust">
+          <circle cx="62" cy="174" r="1.4" fill="${gold}" fill-opacity="0.5"/>
+          <circle cx="243" cy="196" r="1" fill="${gold}" fill-opacity="0.35"/>
+          <circle cx="280" cy="333" r="1.5" fill="${gold}" fill-opacity="0.25"/>
+          <circle cx="44" cy="295" r="1" fill="${gold}" fill-opacity="0.4"/>
+          <circle cx="88" cy="126" r="1.2" fill="${gold}" fill-opacity="0.3"/>
+        </g>
+      </svg>`;
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 初始化                                                             */
+  /* ------------------------------------------------------------------ */
+  UI.init = function () {
+    UI.loadSettings();
+    byId('title-hero').innerHTML = UI.heroArt('#c4553f', '#d7b875');
+    const build = BW.BUILD || { version: '0.10.0', channel: 'dev', build: 'local' };
+    const stamp = byId('build-stamp');
+    if (stamp) {
+      stamp.textContent = `v${build.version} · ${build.channel === 'release' ? '发布版' : '工程基线'}`;
+      stamp.title = `build ${build.build} · ${build.date}`;
+    }
+    UI.fillTitle();
+    UI.bindCore();
+    const hasSave = S.hasSave();
+    byId('btn-continue').hidden = !hasSave;
+    byId('btn-save')?.setAttribute('disabled', '');
+  };
+
+  UI.bindCore = function () {
+    byId('btn-new-game')?.addEventListener('click', () => UI.showCreate());
+    byId('btn-continue')?.addEventListener('click', () => UI.continueGame());
+    byId('btn-title-help')?.addEventListener('click', () => UI.showHelp());
+    byId('btn-create-back')?.addEventListener('click', () => UI.showTitle());
+    byId('btn-start-game')?.addEventListener('click', () => UI.startNewGame(false));
+    byId('btn-start-history')?.addEventListener('click', () => UI.startNewGame(true));
+    byId('btn-auto')?.addEventListener('click', () => UI.toggleAutoTimeline());
+    byId('auto-pause')?.addEventListener('click', () => UI.pauseAutoTimeline());
+    byId('btn-save')?.addEventListener('click', () => {
+      if (!BW.state) return;
+      if (S.save(BW.state)) UI.toast('已记下这一段风尘。', 'success');
+      else UI.toast('存卷失败。', 'danger');
+      UI.updateSaveNote();
+    });
+    byId('btn-settings')?.addEventListener('click', () => UI.showSettings());
+    byId('btn-codex')?.addEventListener('click', () => UI.showCodex());
+    byId('btn-help')?.addEventListener('click', () => UI.showHelp());
+    byId('btn-character')?.addEventListener('click', () => UI.showCharacter());
+    byId('side-toggle')?.addEventListener('click', () => {
+      document.querySelector('.side-panel')?.classList.toggle('is-open');
+    });
+    byId('ai-mode-label')?.addEventListener('click', () => UI.showSettings());
+    byId('side-tabs')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-tab]');
+      if (!btn) return;
+      const tab = btn.dataset.tab;
+      if (tab === 'city' && !UI.selectedCityId) return;
+      UI.activeTab = tab;
+      UI.renderTabs();
+      UI.renderSide();
+    });
+    byId('input-name')?.addEventListener('input', UI.updateCreate);
+    byId('town-grid')?.addEventListener('click', (e) => {
+      const card = e.target.closest('[data-town]');
+      if (!card) return;
+      UI.createTown = card.dataset.town;
+      UI.renderTowns();
+      UI.updateCreate();
+    });
+    byId('origin-list')?.addEventListener('click', (e) => {
+      const card = e.target.closest('[data-origin]');
+      if (!card) return;
+      UI.createOrigin = card.dataset.origin;
+      UI.renderOrigins();
+      UI.updateCreate();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (UI.eventOpen) return;
+        if (UI._modalState) UI.closeModal();
+        else if (BW.Battle.isActive()) return;
+      }
+      if (e.key === '?' && e.shiftKey) {
+        e.preventDefault();
+        UI.showHelp();
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (BW.state && !BW.Battle.isActive()) {
+          S.save(BW.state);
+          UI.toast('已存档。', 'success');
+        }
+      }
+    });
+    U.bus.on('aiFallback', ({ error }) => {
+      if (error) UI.toast('大模型暂不可用，天机已转本地推演。', 'warn');
+    });
+    U.bus.on('ambition', ({ ambition }) => {
+      if (BW.state) UI.toast(`志向推进：${ambition.name}`, 'success');
+    });
+    U.bus.on('saved', () => UI.updateSaveNote());
+  };
+
+  UI.loadSettings = function () {
+    try {
+      const raw = U.storage.get(BW.SETTINGS_KEY);
+      if (raw) UI.settings = { ...UI.settings, ...JSON.parse(raw) };
+    } catch (e) { /* ignore */ }
+    D.config.mode = UI.settings.aiMode === 'remote' ? 'remote' : 'local';
+    D.config.endpoint = UI.settings.endpoint || '/api/director';
+    document.documentElement.style.fontSize = UI.settings.fontSize === 'large' ? '17px' : '16px';
+    document.body.classList.toggle('reduce-motion', !!UI.settings.reduceMotion);
+    UI.updateAIMode();
+  };
+  UI.saveSettings = function () {
+    U.storage.set(BW.SETTINGS_KEY, JSON.stringify(UI.settings));
+    D.config.mode = UI.settings.aiMode === 'remote' ? 'remote' : 'local';
+    D.config.endpoint = UI.settings.endpoint || '/api/director';
+    UI.updateAIMode();
+  };
+  UI.updateAIMode = function () {
+    const el = byId('ai-mode-label');
+    if (!el) return;
+    const remote = UI.settings.aiMode === 'remote';
+    el.classList.toggle('remote', remote);
+    el.innerHTML = `<i></i>天机 · ${remote ? '大模型' : '本地'}`;
+  };
+
+  UI.ambitionDesc = function (st, ambition) {
+    const a = ambition || S.currentAmbition(st);
+    if (!a) return '';
+    const home = S.currentCity(st);
+    const south = home && ['江东', '淮南', '荆襄', '巴蜀'].includes(home.region);
+    return south ? a.desc.replace(/六镇/g, '江左').replace(/边镇/g, '江左') : a.desc;
+  };
+
+  UI.fillTitle = function () {
+    const hasSave = S.hasSave();
+    const note = byId('title-save-note');
+    if (note) {
+      note.textContent = hasSave
+        ? '旧卷尚在。翻到上一次落笔之处，继续走。'
+        : '一卷未启。六镇与江左的风正从南北来。';
+    }
+  };
+
+  UI.updateSaveNote = function () {
+    const el = byId('autosave-note');
+    if (el) el.textContent = '天机已记 · 随时存卷';
+  };
+
+  UI.showScreen = function (name) {
+    ['screen-title', 'screen-create', 'screen-game'].forEach((id) => {
+      const el = byId(id);
+      if (el) el.hidden = id !== name;
+    });
+    document.body.dataset.screen = name;
+  };
+
+  UI.showTitle = function () {
+    UI.stopAutoTimeline({ persist: false, silent: true });
+    UI.closeModal();
+    BW.state = BW.state || null;
+    UI.showScreen('screen-title');
+    UI.fillTitle();
+    const hasSave = S.hasSave();
+    byId('btn-continue').hidden = !hasSave;
+    if (byId('title-hero')) byId('title-hero').innerHTML = UI.heroArt('#c4553f', '#d7b875');
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 建角                                                               */
+  /* ------------------------------------------------------------------ */
+  UI.createTown = 'huaishuo';
+  UI.createOrigin = 'soldier';
+
+  UI.showCreate = function () {
+    UI.showScreen('screen-create');
+    UI.createTown = UI.createTown || 'huaishuo';
+    UI.createOrigin = UI.createOrigin || 'soldier';
+    UI.renderOrigins();
+    UI.renderTowns();
+    UI.updateCreate();
+    window.setTimeout(() => byId('input-name')?.focus(), 180);
+  };
+
+  UI.renderOrigins = function () {
+    const box = byId('origin-list');
+    if (!box) return;
+    box.innerHTML = Object.values(BW.ORIGINS).map((o) => `
+      <button class="origin-card ${UI.createOrigin === o.id ? 'selected' : ''}" data-origin="${o.id}">
+        <span class="origin-seal">${o.seal}</span>
+        <span class="origin-copy"><b>${o.name}</b><small>${o.tagline}</small></span>
+      </button>`).join('');
+  };
+
+  UI.renderTowns = function () {
+    const box = byId('town-grid');
+    if (!box) return;
+    box.innerHTML = Object.values(BW.TOWNS).sort((a, b) => a.order - b.order).map((t) => {
+      const city = BW.CITY_BY_ID[t.cityId];
+      return `<button class="town-card ${UI.createTown === t.cityId ? 'selected' : ''}" data-town="${t.cityId}">
+        <span class="town-card-index">${String(t.order).padStart(2, '0')}</span>
+        <span class="town-card-seal">${t.seal}</span>
+        <span class="town-card-name">${t.name.replace('镇', '')}</span>
+        <span class="town-card-epithet">${t.epithet}</span>
+        <span class="town-card-line">${t.line}</span>
+        <span class="town-card-stats"><i>${U.fmtNum(city.garrison)} 守军</i><i>${U.fmtNum(city.granary)} 石</i></span>
+      </button>`;
+    }).join('');
+  };
+
+  UI.updateCreate = function () {
+    const town = BW.TOWNS[UI.createTown] || BW.TOWNS.huaishuo;
+    const origin = BW.ORIGINS[UI.createOrigin] || BW.ORIGINS.soldier;
+    const city = BW.CITY_BY_ID[town.cityId];
+    const detail = byId('town-detail');
+    if (detail) {
+      detail.innerHTML = `
+        <div class="town-detail-seal">${town.seal}</div>
+        <div class="town-detail-main">
+          <div class="town-detail-kicker">${town.epithet} · ${city.level}</div>
+          <h3>${town.name}</h3>
+          <p>${town.desc}</p>
+          <div class="town-bonus-row">${town.bonuses.map((b) => `<span>${b}</span>`).join('')}</div>
+          <div class="town-detail-meta">
+            <span>户口 <b>${U.fmtNum(city.households)}</b></span>
+            <span>人口 <b>${U.fmtNum(city.population)}</b></span>
+            <span>世家 <b>${city.gentry} 家</b></span>
+            <span>仓廪 <b>${U.fmtNum(city.granary)} 石</b></span>
+          </div>
+        </div>`;
+    }
+    const kit = byId('starting-kit');
+    if (kit) {
+      const silver = (origin.resources.silver || 0) + (town.mods.silver || 0);
+      const grain = (origin.resources.grain || 0) + (town.mods.grain || 0) + 5;
+      const horses = (origin.resources.horses || 0) + (town.mods.horses || 0);
+      kit.innerHTML = `
+        <span><i class="kit-icon">银</i>${silver} 两</span>
+        <span><i class="kit-icon">粮</i>${grain} 石</span>
+        <span><i class="kit-icon">马</i>${horses} 匹</span>
+        <span><i class="kit-icon">兵</i>无</span>
+        <em>${origin.trait.name} · ${origin.trait.desc}</em>`;
+    }
+    const start = byId('btn-start-game');
+    const history = byId('btn-start-history');
+    const name = (byId('input-name')?.value || '').trim();
+    if (start) {
+      start.disabled = !name;
+      start.querySelector('.btn-sub').textContent = name ? `以${name}之名，从${town.name}开始` : '先写下你的名字';
+    }
+    if (history) {
+      history.disabled = !name;
+      history.querySelector('.btn-sub').textContent = name ? '时间、剧情、钱粮自动推进' : '先写下你的名字';
+    }
+  };
+
+  UI.startNewGame = function (auto = false) {
+    const name = (byId('input-name')?.value || '').trim();
+    if (!name) {
+      UI.toast('总得先有个名字。', 'warn');
+      byId('input-name')?.focus();
+      return;
+    }
+    const st = S.newGame({ name, townId: UI.createTown, originId: UI.createOrigin });
+    st.ui.autoTimeline = !!auto;
+    st.ui.historyLine = !!auto;
+    BW.state = st;
+    UI.showGameScreen(st);
+    S.save(st);
+    const intro = D.intro(st);
+    window.setTimeout(() => UI.openEvent(intro), 500);
+  };
+
+  UI.continueGame = function () {
+    const loaded = S.load();
+    if (!loaded) {
+      UI.toast('旧卷受潮，读不出来了。', 'danger');
+      return;
+    }
+    BW.state = loaded;
+    UI._gameOverShown = false;
+    UI.showGameScreen(loaded);
+    if (loaded.ui?.recoveredFromBackup) UI.toast('主存档不可读，已从上一份自动备份恢复。', 'warn', 6200);
+    if (!loaded.story.introDone) {
+      const intro = D.intro(loaded);
+      window.setTimeout(() => UI.openEvent(intro), 500);
+    } else {
+      UI.toast('旧卷已续。', 'success');
+      if (loaded.ui.autoTimeline) {
+        window.setTimeout(() => UI.startAutoTimeline({ silent: true }), 700);
+      }
+    }
+  };
+
+  UI.showGameScreen = function (st) {
+    UI.showScreen('screen-game');
+    UI.activeTab = 'army';
+    UI.selectedCityId = st.locationId;
+    UI._gameOverShown = false;
+    UI._lastCharSig = '';
+    byId('btn-save')?.removeAttribute('disabled');
+    if (BW.Map && !BW.Map.ready) {
+      BW.Map.init(byId('map-canvas'));
+    }
+    BW.Map.setState(st);
+    BW.Map.setSelected(st.locationId);
+    UI.refresh();
+    UI.updateAIMode();
+    UI.renderAuto();
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 主界面刷新                                                         */
+  /* ------------------------------------------------------------------ */
+  UI.refresh = function () {
+    const st = BW.state;
+    if (!st || byId('screen-game').hidden) return;
+    UI.renderTopbar(st);
+    UI.renderCharacter(st);
+    UI.renderTabs();
+    UI.renderActions(st);
+    if (BW.Map) {
+      BW.Map.setState(st);
+      BW.Map.setSelected(UI.selectedCityId || st.locationId);
+      BW.Map.updateLegend();
+    }
+    UI.updateMapHeader(st);
+    UI.renderSide();
+    UI.renderAuto();
+    if (st.phase === 'dead') UI.checkGameOver();
+  };
+
+  UI.renderTopbar = function (st) {
+    const city = S.currentCity(st);
+    const faction = S.faction(st, st.player.faction);
+    const weather = st.weather || BW.WEATHERS.clear;
+    byId('top-date').textContent = S.dateText(st);
+    byId('top-location').textContent = `${city ? city.name : '边地'} · ${faction ? faction.name : '无主'}`;
+    byId('top-weather').innerHTML = `<span class="w-icon">${weather.icon || '☁'}</span><span>${weather.name}</span>`;
+    byId('top-weather').title = weather.text || '';
+    byId('top-silver').textContent = U.fmtNum(st.resources.silver);
+    byId('top-grain').textContent = U.fmtNum(st.resources.grain);
+    byId('top-army').textContent = U.fmtNum(S.totalTroops(st));
+    byId('top-morale').textContent = st.army.units.length ? S.armyMorale(st) : '—';
+    byId('top-morale').closest('.resource-chip')?.classList.toggle('low', st.army.units.length && S.armyMorale(st) < 35);
+    UI.updateAIMode();
+  };
+
+  UI.renderCharacter = function (st) {
+    const sig = `${st.player.faction}:${st.player.rank}:${st.player.health}:${st.player.name}:${st.player.title}`;
+    if (UI._lastCharSig !== sig) {
+      UI._lastCharSig = sig;
+      const faction = S.faction(st, st.player.faction);
+      const art = byId('char-art');
+      if (art) art.innerHTML = UI.heroArt(faction?.color || '#b84c38', '#d7b875');
+      const seal = byId('char-seal');
+      if (seal) seal.textContent = S.rankData(st).name.slice(0, 1) || '卒';
+      const wrap = byId('char-art-wrap');
+      if (wrap) wrap.dataset.rank = st.player.rank;
+    }
+    byId('char-name').textContent = st.player.name;
+    byId('char-title').textContent = st.player.title;
+    byId('char-origin').textContent = st.player.originName;
+    byId('char-health').textContent = `${Math.round(st.player.health)}`;
+    byId('char-fame').textContent = Math.round(st.player.fame);
+    const faction = S.faction(st, st.player.faction);
+    byId('char-faction').textContent = faction?.name || '无主';
+    byId('char-faction').style.color = faction?.color || 'inherit';
+    const healthBar = byId('char-health-bar');
+    if (healthBar) {
+      const hPct = U.clamp((st.player.health / st.player.healthMax) * 100, 0, 100);
+      healthBar.style.width = hPct + '%';
+      healthBar.classList.toggle('low', hPct < 35);
+    }
+    const attrs = [
+      ['武略', st.player.martial],
+      ['机谋', st.player.cunning],
+      ['商贾', st.player.commerce],
+      ['治政', st.player.governance],
+      ['魅力', st.player.charisma],
+    ];
+    const attrBox = byId('char-attributes');
+    if (attrBox) {
+      attrBox.innerHTML = attrs.map(([name, v]) => `
+        <div class="char-attr" title="${name} ${v}">
+          <span>${name}</span>
+          <i><b style="width:${v}%"></b></i>
+          <em>${v}</em>
+        </div>`).join('');
+    }
+    const ambition = S.currentAmbition(st);
+    const next = S.nextAmbition(st);
+    byId('ambition-name').textContent = ambition.name;
+    byId('ambition-desc').textContent = UI.ambitionDesc(st, ambition);
+    byId('ambition-bar').style.width = (S.ambitionProgress(st) || 0) + '%';
+    byId('ambition-next').textContent = next && next.name !== ambition.name ? `下一步：${next.name}` : '已至当世之极';
+    const recent = (st.log || [])
+      .filter((l) => ['story', 'war', 'court', 'army', 'milestone', 'major'].includes(l.type))
+      .slice(0, 2);
+    const recentBox = byId('char-recent');
+    if (recentBox) {
+      recentBox.innerHTML = recent.length
+        ? `<span class="recent-label">近日</span>${recent.map((l) => `<p>${esc(l.text.replace(/^【[^】]+】/, ''))}</p>`).join('')}`
+        : '<span class="recent-label">风物</span><p>边地的风照旧吹着，像是什么都没有发生。</p>';
+    }
+    byId('char-trait').textContent = `「${st.player.trait}」${st.player.traitDesc}`;
+    byId('char-trait').title = st.player.traitDesc;
+  };
+
+  UI.renderTabs = function () {
+    const tabs = byId('side-tabs');
+    if (!tabs) return;
+    const cityBtn = byId('tab-city-btn');
+    if (cityBtn) {
+      cityBtn.classList.toggle('hidden', !UI.selectedCityId);
+      const c = UI.selectedCityId ? S.getCity(BW.state, UI.selectedCityId) : null;
+      cityBtn.textContent = c ? c.name : '城邑';
+    }
+    const suppressBtn = byId('tab-suppress-btn');
+    const showSuppress = !!(BW.state && S.suppressionTabVisible(BW.state));
+    if (suppressBtn) suppressBtn.classList.toggle('hidden', !showSuppress);
+    if (!showSuppress && UI.activeTab === 'suppress') UI.activeTab = 'court';
+    tabs.querySelectorAll('button[data-tab]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tab === UI.activeTab);
+      b.classList.toggle('hidden', (b.dataset.tab === 'city' && !UI.selectedCityId) || (b.dataset.tab === 'suppress' && !showSuppress));
+    });
+  };
+
+  UI.renderActions = function (st) {
+    const dock = byId('action-dock');
+    if (!dock) return;
+    const items = A.dock(st);
+    dock.innerHTML = items.map(([id, x]) => {
+      const d = x.def;
+      const disabled = !x.ok;
+      return `<button class="act-btn ${disabled ? 'disabled' : ''}" data-action="${id}" title="${esc(x.ok ? d.desc : x.reason)}">
+        <span class="act-seal">${d.seal}</span>
+        <span class="act-label">${d.label}</span>
+        <span class="act-days">${d.days ? d.days + '日' : '—'}</span>
+      </button>`;
+    }).join('');
+    dock.querySelectorAll('[data-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (UI.isBusy()) {
+          UI.toast('先将眼前的事做完。', 'warn');
+          return;
+        }
+        UI.selectedCityId = st.locationId;
+        A.execute(st, btn.dataset.action);
+      });
+    });
+  };
+
+  UI.updateMapHeader = function (st) {
+    const city = S.currentCity(st);
+    byId('map-stage-era').textContent = S.dateText(st);
+    byId('map-stage-name').textContent = st.story.chapter || S.chapterTitle(st);
+    byId('map-objective').textContent = S.currentObjective(st);
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 侧栏                                                               */
+  /* ------------------------------------------------------------------ */
+  UI.renderSide = function () {
+    const st = BW.state;
+    if (!st) return;
+    const content = byId('side-content');
+    if (!content) return;
+    if (UI.activeTab === 'city') {
+      if (!UI.selectedCityId) { UI.activeTab = 'army'; UI.renderTabs(); }
+      else content.innerHTML = UI.cityTabHTML(st, S.getCity(st, UI.selectedCityId));
+      UI.bindSide(content, st);
+      return;
+    }
+    if (UI.activeTab === 'territory') content.innerHTML = UI.territoryTabHTML(st);
+    else if (UI.activeTab === 'suppress') content.innerHTML = UI.suppressionTabHTML(st);
+    else if (UI.activeTab === 'court') content.innerHTML = UI.courtTabHTML(st);
+    else if (UI.activeTab === 'world') content.innerHTML = UI.worldTabHTML(st);
+    else content.innerHTML = UI.armyTabHTML(st);
+    UI.bindSide(content, st);
+  };
+
+  UI.bindSide = function (content, st) {
+    content.querySelectorAll('[data-side-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.sideAction;
+        if (UI.isBusy()) return;
+        if (id === 'tab-army') { UI.activeTab = 'army'; UI.renderTabs(); UI.renderSide(); return; }
+        if (id === 'close-city') { UI.selectedCityId = null; UI.activeTab = 'army'; UI.renderTabs(); UI.renderSide(); return; }
+        if (id === 'open-court') { UI.openCourt(st); return; }
+        if (id === 'open-recruit') { UI.openRecruit(st); return; }
+        if (id === 'open-reward') { UI.openReward(st); return; }
+        if (id === 'open-generals') { UI.openGenerals(st); return; }
+        if (id === 'split-army') { UI.openSplitArmy(st); return; }
+        if (id === 'dispatch-detachment') { UI.openSendDetachment(st, btn.dataset.detachmentId); return; }
+        if (id === 'open-siege') {
+          const id2 = btn.dataset.cityId;
+          if (id2) UI.openCampaignFor(st, id2);
+          return;
+        }
+        if (id === 'open-character') { UI.showCharacter(); return; }
+        if (id === 'focus-city') {
+          const id2 = btn.dataset.cityId;
+          if (id2) { UI.selectCity(id2); BW.Map.focusCity(id2, 2.1); }
+          return;
+        }
+        if (id === 'city-action') {
+          const cityId = btn.dataset.cityId;
+          const actionId = btn.dataset.actionId;
+          if (cityId && actionId) A.cityAction(st, cityId, actionId);
+          return;
+        }
+        if (id === 'travel-city') {
+          const id2 = btn.dataset.cityId;
+          if (id2) UI.openTravel(st, id2);
+          return;
+        }
+        if (id === 'unit-detail') {
+          UI.openUnitDetail(btn.dataset.unitId);
+          return;
+        }
+        if (id === 'world-codex') { UI.showCodex(); return; }
+        if (id === 'join-lord') {
+          const joinCheck = S.canJoinFaction(st);
+          if (!joinCheck.ok) {
+            UI.toast(joinCheck.reason, 'warn', 5200);
+            return;
+          }
+          UI.confirmJoinLord(btn.dataset.faction);
+          return;
+        }
+        if (id === 'open-grain-market') {
+          const id2 = btn.dataset.cityId;
+          if (id2) UI.openGrainMarket(st, id2);
+          return;
+        }
+        if (id === 'pacify-bandits') { A.pacifyBandits(st); return; }
+        if (id === 'open-suppression') { UI.activeTab = 'suppress'; UI.renderTabs(); UI.renderSide(); return; }
+        if (id === 'request-suppression') { UI.requestSuppression(st); return; }
+        if (id === 'suppression-cycle') { S.cycleSuppressionTarget(st); UI.renderSide(); return; }
+        if (id === 'suppression-attack') {
+          const id2 = btn.dataset.cityId;
+          if (id2) {
+            UI.selectCity(id2);
+            BW.Map.focusCity(id2, 2.1);
+            UI.openCampaignFor(st, id2);
+          }
+          return;
+        }
+        if (id === 'tab-court') { UI.activeTab = 'court'; UI.renderTabs(); UI.renderSide(); return; }
+        if (id === 'open-city-tab') {
+          const id2 = btn.dataset.cityId;
+          if (id2) UI.selectCity(id2);
+          return;
+        }
+        if (id === 'declare-independent') { UI.confirmIndependence(st); return; }
+        if (id === 'claim-kingdom') { UI.openDynastyName(st, 'kingdom'); return; }
+        if (id === 'claim-empire') { UI.openDynastyName(st, 'empire'); return; }
+        if (id === 'install-puppet') { UI.openPuppet(st); return; }
+        if (id === 'issue-edict') { UI.openEdict(st); return; }
+        if (id === 'leave-lord') { UI.confirmLeaveLord(st); return; }
+      });
+    });
+  };
+
+  UI.armyTabHTML = function (st) {
+    const troops = S.totalTroops(st);
+    const morale = S.armyMorale(st);
+    const capacity = S.armyCapacity(st);
+    const breakdown = S.moraleBreakdown(st);
+    const rank = S.rankData(st);
+    const next = S.nextRank(st);
+    const units = st.army.units;
+    const general = S.armyGeneral(st);
+    const generalBonus = S.generalBonus(st);
+    const detachments = st.detachments || [];
+    const canChooseLord = S.canJoinFaction(st).ok;
+    const unitHTML = units.length ? units.map((u) => {
+      const type = BW.UNIT_TYPES[u.type] || BW.UNIT_TYPES['步'];
+      const loyaltyClass = u.loyalty < 30 ? 'danger' : u.loyalty < 55 ? 'warn' : '';
+      return `<button class="unit-row" data-side-action="unit-detail" data-unit-id="${u.id}">
+        <span class="unit-type" style="--type-color:${type.color}">${u.type}</span>
+        <span class="unit-copy">
+          <b>${esc(u.name)} ${u.captive ? '<em>新附</em>' : ''}</b>
+          <small>${U.fmtInt(u.size)} 人 · 甲 ${u.armor || 0}% · 攻 ${u.atk} · 防 ${u.def} · 训 ${u.training}</small>
+          <span class="unit-mini">
+            <i class="mini-loyalty ${loyaltyClass}"><b style="width:${u.loyalty}%"></b></i>
+            <em>忠 ${u.loyalty}</em>
+            <i class="mini-morale"><b style="width:${u.morale}%"></b></i>
+            <em>气 ${u.morale}</em>
+          </span>
+        </span>
+        <span class="unit-arrow">›</span>
+      </button>`;
+    }).join('') : `
+      <div class="side-empty">
+        <span class="empty-seal">孤</span>
+        <h4>你仍是孤身一人</h4>
+        <p>${canChooseLord ? '没有部曲，就没有攻城略地的本钱。先在城中募一队乡勇，或投效一方，借主上之势。' : '没有部曲，就没有攻城略地的本钱。先去募一队乡勇，再入府议事。'}</p>
+        <div class="empty-actions">
+          <button class="btn btn-primary btn-sm" data-side-action="open-recruit">募兵</button>
+          <button class="btn btn-ghost btn-sm" data-side-action="open-court">${canChooseLord ? '择主' : '入府'}</button>
+        </div>
+      </div>`;
+
+    return `
+      <section class="side-section army-overview">
+        <div class="side-section-head">
+          <div><span class="eyebrow">军 府</span><h3>${esc(st.army.name || '部曲')}</h3></div>
+          <span class="rank-pill">${esc(rank.name)}</span>
+        </div>
+        <div class="army-gauge-row">
+          <div class="army-gauge">
+            <span class="gauge-label">军心 <b>${units.length ? morale : '—'}</b></span>
+            <div class="gauge-track morale"><i style="width:${units.length ? morale : 0}%"></i></div>
+            <small>${units.length ? (morale >= 70 ? '可用' : morale >= 40 ? '疲敝' : '将溃') : '尚无部曲'}</small>
+          </div>
+          <div class="army-gauge">
+            <span class="gauge-label">军需 <b>${st.army.supply}</b></span>
+            <div class="gauge-track supply"><i style="width:${st.army.supply}%"></i></div>
+            <small>${st.army.arrears ? `欠饷 ${st.army.arrears} 月` : '按月支给'}</small>
+          </div>
+        </div>
+        <div class="army-numbers">
+          <div><span>部曲</span><b>${U.fmtInt(troops)}<small> / ${U.fmtNum(capacity)}</small></b></div>
+          <div><span>披甲率</span><b>${S.armyArmor(st)}%</b></div>
+          <div><span>别部</span><b>${U.fmtInt(S.detachmentTroops(st))}</b></div>
+          <div><span>忠心</span><b>${units.length ? S.avgLoyalty(st) : '—'}</b></div>
+          <div><span>训练</span><b>${units.length ? S.avgTraining(st) : '—'}</b></div>
+          <div><span>胜仗</span><b>${st.army.victories}</b></div>
+        </div>
+        <div class="army-progress">
+          <span>官职晋升</span>
+          <div class="gauge-track merit"><i style="width:${next && next.merit ? Math.min(100, (st.player.merit / next.merit) * 100) : 100}%"></i></div>
+          <small>${next && next.name !== rank.name ? `${st.player.merit} / ${next.merit} 军功 · 下一阶 ${next.title}` : '已至高位'}</small>
+        </div>
+        <div class="quick-row">
+          <button class="quick-btn" data-side-action="open-recruit"><span>募</span>募兵</button>
+          <button class="quick-btn" data-side-action="open-reward"><span>赏</span>发赏</button>
+          <button class="quick-btn" data-side-action="open-generals"><span>将</span>将府</button>
+          <button class="quick-btn" data-side-action="split-army"><span>分</span>分兵</button>
+          <button class="quick-btn" data-side-action="open-court"><span>朝</span>仕途</button>
+        </div>
+      </section>
+      <section class="side-section general-overview">
+        <div class="side-subhead"><span>领兵大将</span><small>${general ? '主帅' : '未设'}</small></div>
+        <div class="general-row">
+          <span class="general-seal">${general ? esc(general.seal) : '将'}</span>
+          <span class="general-copy">
+            <b>${general ? esc(general.name) : '未设主帅'}</b>
+            <small>${general
+              ? `统 ${general.command} · 攻 +${Math.round(generalBonus.attack * 100)}% · 守 +${Math.round(generalBonus.defense * 100)}% · 士气 +${generalBonus.morale}`
+              : '任一大将可增益所部攻势、守御、士气与训练。'}</small>
+          </span>
+          <button class="btn btn-ghost btn-sm" data-side-action="open-generals">将府</button>
+        </div>
+      </section>
+      <section class="side-section">
+        <div class="side-subhead"><span>部曲</span><small>${units.length} / ${S.maxUnits(st)} 部</small></div>
+        <div class="unit-list">${unitHTML}</div>
+      </section>
+      ${detachments.length ? `<section class="side-section detachment-card">
+        <div class="side-subhead"><span>别部</span><small>${detachments.length} 支 · ${U.fmtInt(S.detachmentTroops(st))} 人</small></div>
+        <div class="detachment-list">${detachments.map((d) => {
+          const troops = d.units.reduce((n, u) => n + u.size, 0);
+          const g = d.generalId ? (st.generals || []).find((x) => x.id === d.generalId) : null;
+          return `<div class="detachment-row">
+            <span class="detachment-seal">别</span>
+            <span class="detachment-copy"><b>${esc(d.name)}</b><small>${g ? esc(g.name) + ' · ' : ''}${U.fmtInt(troops)} 人 · ${esc(S.getCity(st, d.locationId)?.name || '驻地')} · ${esc(d.status)}${d.status === '行军' ? `（${d.daysLeft} 日）` : ''}</small></span>
+            <button class="btn btn-text btn-sm" data-side-action="dispatch-detachment" data-detachment-id="${d.id}">调往</button>
+          </div>`;
+        }).join('')}</div>
+      </section>` : ''}
+      <section class="side-section army-hint">
+        <div class="hint-icon">气</div>
+        <p>忠心影响军心；军心影响伤害、守城与劝降。欠饷、败仗、俘虏混编都会让忠心下滑。别部可单独调往其他城池，敌军城池会自动进击，行军按日推进。</p>
+      </section>`;
+  };
+
+  UI.cityTabHTML = function (st, city) {
+    if (!city) return '<div class="side-empty"><p>没有选中城池。</p></div>';
+    const faction = S.faction(st, city.faction);
+    const isMine = city.faction === 'player';
+    const governed = city.governor === 'player' || isMine;
+    const here = st.locationId === city.id;
+    const adjacent = (BW.ROAD_ADJ[st.locationId] || []).some((e) => e.to === city.id);
+    const atWar = S.isAtWar(st, st.player.faction, city.faction);
+    const enemy = city.faction !== st.player.faction;
+    const supplyDays = S.citySupplyDays(city);
+    const routes = (BW.ROAD_ADJ[city.id] || []).slice(0, 6);
+    const cityActions = A.cityActions(st, city);
+    const canAttack = enemy && here && S.totalTroops(st) > 0;
+    const grainMarket = here ? S.grainMarket(st, city) : null;
+    const bandit = S.banditInfo(st, city.region);
+
+    const routeHTML = routes.map((e) => {
+      const other = S.getCity(st, e.to);
+      if (!other) return '';
+      const war = other.faction !== city.faction && S.isAtWar(st, city.faction, other.faction);
+      const same = other.faction === city.faction;
+      const control = same ? '畅通' : war ? '断绝' : '通商';
+      return `<div class="route-row ${war ? 'cut' : same ? 'open' : ''}">
+        <i></i><span>${esc(other.name)}</span><small>${e.type}</small><em>${control}</em>
+      </div>`;
+    }).join('');
+
+    const govHTML = cityActions.map((a) => `
+      <button class="gov-action ${a.enabled ? '' : 'disabled'}" data-side-action="city-action" data-city-id="${city.id}" data-action-id="${a.id}" ${a.enabled ? '' : 'disabled'} title="${esc(a.reason || a.desc)}">
+        <span class="gov-seal">${a.seal}</span>
+        <span><b>${a.label}</b><small>${a.desc}</small></span>
+        <em>${a.days}日</em>
+      </button>`).join('');
+
+    return `
+      <section class="side-section city-header">
+        <div class="city-title-row">
+          <div>
+            <span class="eyebrow">${esc(city.level)} · ${esc(city.region)}</span>
+            <h3>${esc(city.name)}</h3>
+            <div class="city-control"><i style="background:${faction?.color || '#aaa'}"></i>${esc(faction?.name || '')}${governed ? '<em>你的治下</em>' : ''}</div>
+          </div>
+          <button class="icon-close" data-side-action="close-city" title="收起">×</button>
+        </div>
+        <p class="city-note">${esc(city.note)}</p>
+        <div class="city-tags">
+          <span>${esc(city.terrain)}</span>
+          <span>${esc(city.climate)}</span>
+          <span class="${city.floodRisk >= 2 ? 'water' : ''}">${esc(city.hydro || '地势')}</span>
+          ${city.siege ? '<span class="war">围城中</span>' : ''}
+        </div>
+      </section>
+      <section class="side-section city-stats">
+        <div class="stat-grid">
+          <div><span>人口</span><b>${U.fmtNum(city.population)}</b></div>
+          <div><span>户口</span><b>${U.fmtNum(city.households)}</b></div>
+          <div><span>青壮</span><b>${U.fmtNum(city.ablebodied)}</b></div>
+          <div><span>世家</span><b>${city.gentry} 家</b></div>
+          <div><span>粮产</span><b>${U.fmtNum(city.grainOutput)}<small>石/月</small></b></div>
+          <div><span>存粮</span><b>${U.fmtNum(city.granary)}<small>石</small></b></div>
+          <div><span>守军</span><b>${U.fmtNum(city.garrison)}</b></div>
+          <div><span>士气</span><b>${Math.round(city.morale)}</b></div>
+          <div><span>城墙</span><b>${Math.round(city.wall)}</b></div>
+          <div><span>民心</span><b>${Math.round(city.support)}</b></div>
+          <div><span>可支</span><b>${supplyDays}<small>日</small></b></div>
+          <div><span>世家影响</span><b>${city.gentryInfluence}</b></div>
+        </div>
+        <div class="city-extra">
+          <span>世家：${esc(city.gentryClans.join('、'))}</span>
+          <span>世家亲疏：${city.gentryRelation >= 0 ? '+' : ''}${Math.round(city.gentryRelation)}</span>
+          <span>粮税系数：×${S.gentryGrainFactor(city).toFixed(2)}</span>
+        </div>
+        <div class="clan-relations">${(city.gentryClans || []).map((c) => {
+          const relation = S.clanRelation(st, city, c);
+          return `<span><b>${esc(c)}氏</b><em class="${relation < 0 ? 'danger' : ''}">${relation >= 0 ? '+' : ''}${Math.round(relation)}</em></span>`;
+        }).join('')}</div>
+      </section>
+      ${grainMarket ? `<section class="side-section grain-market-card">
+        <div class="side-subhead"><span>城中粮市</span><small>粟米 · 石</small></div>
+        <div class="grain-market-prices">
+          <div><span>买价</span><b>${grainMarket.buyPrice} <small>两/石</small></b></div>
+          <div><span>卖价</span><b>${grainMarket.sellPrice} <small>两/石</small></b></div>
+        </div>
+        <div class="grain-market-stats">
+          <span>城中存粮 <b>${U.fmtNum(grainMarket.cityGrain)}</b></span>
+          <span>你的军仓 <b>${U.fmtNum(grainMarket.personalGrain)}</b></span>
+        </div>
+        <button class="btn btn-ghost btn-block" data-side-action="open-grain-market" data-city-id="${city.id}">入市买粮 · 卖粮</button>
+        <p class="side-note">买卖会改变城中仓廪。买光一座城的粮，也能让守军先饿。</p>
+      </section>` : ''}
+      <section class="side-section bandit-card">
+        <div class="side-subhead"><span>${esc(city.region)}匪患</span><small>${bandit.remaining ? '有限' : '已清'}</small></div>
+        <p class="side-note">${bandit.remaining
+          ? `此地区尚有 ${bandit.remaining} 股匪寨（已清 ${bandit.cleared}/${bandit.total}）。剿灭后不会无限再生。`
+          : `此地区 ${bandit.total} 股匪寨已被清尽。`}</p>
+        ${here && bandit.remaining ? `<button class="btn btn-ghost btn-block" data-side-action="pacify-bandits">出兵剿匪 · 余 ${bandit.remaining} 股</button>` : ''}
+      </section>
+      <section class="side-section">
+        <div class="side-subhead"><span>粮道与驿路</span><small>${routes.length} 条</small></div>
+        <div class="route-list">${routeHTML || '<p class="muted">此城孤悬，无路可通。</p>'}</div>
+      </section>
+      ${governed ? `<section class="side-section">
+        <div class="side-subhead"><span>施政</span><small>你的治下</small></div>
+        <div class="gov-list">${govHTML}</div>
+      </section>` : ''}
+      <section class="side-section city-actions">
+        ${here ? '' : `<button class="btn btn-ghost btn-block" data-side-action="travel-city" data-city-id="${city.id}">行军至此</button>`}
+        ${canAttack ? `<button class="btn btn-danger btn-block" data-side-action="open-siege" data-city-id="${city.id}">围攻此城 <span>${atWar ? '已交战' : '将宣战'}</span></button>` : ''}
+        ${!here && adjacent && enemy ? `<p class="action-hint">此城就在驿路尽头。先率军抵达，再图攻城。</p>` : ''}
+        <button class="btn btn-text btn-block" data-side-action="focus-city" data-city-id="${city.id}">在舆图上定位</button>
+      </section>`;
+  };
+
+  UI.territoryTabHTML = function (st) {
+    const t = S.territoryStats(st);
+    const faction = S.faction(st, st.player.faction);
+    const fstat = S.factionStats(st, st.player.faction);
+    const hasLand = t.cities > 0;
+    const cityRows = t.cityList.map((c) => `
+      <button class="territory-city" data-side-action="open-city-tab" data-city-id="${c.id}">
+        <span class="tc-name"><i style="background:${S.faction(st, c.faction)?.color || '#aaa'}"></i>${esc(c.name)}</span>
+        <span>${U.fmtNum(c.population)} 口</span>
+        <span>${U.fmtNum(c.granary)} 石</span>
+        <span>${Math.round(c.support)} 民心</span>
+        <em>›</em>
+      </button>`).join('');
+    if (!hasLand) {
+      return `
+        <section class="side-section">
+          <div class="side-section-head"><div><span class="eyebrow">基 业</span><h3>尚无寸土</h3></div><span class="rank-pill">白身</span></div>
+          <div class="side-empty compact">
+            <span class="empty-seal">土</span>
+            <h4>你还没有自己的城池</h4>
+            <p>可以先投效一方，借主上之势立功；或趁乱攻取一座边城，再向主上求为镇将。</p>
+            <div class="empty-actions">
+              <button class="btn btn-ghost btn-sm" data-side-action="open-court">投效一方</button>
+              <button class="btn btn-ghost btn-sm" data-side-action="tab-army">查看部曲</button>
+            </div>
+          </div>
+        </section>
+        <section class="side-section">
+          <div class="side-subhead"><span>${esc(faction?.name || '无主')}的疆域</span><small>${fstat.cities} 城</small></div>
+          <div class="stat-grid compact-grid">
+            <div><span>治下人口</span><b>${U.fmtNum(fstat.population)}</b></div>
+            <div><span>可调守军</span><b>${U.fmtNum(fstat.troops)}</b></div>
+            <div><span>势力仓廪</span><b>${U.fmtNum(fstat.grain)}</b></div>
+            <div><span>势力评估</span><b>${U.fmtNum(fstat.power)}</b></div>
+          </div>
+          <p class="side-note">这是你所属势力的疆域。若想拥有自己的地盘，先立军功，再向主上请镇。</p>
+        </section>
+        <section class="side-section ambition-card">
+          <span class="eyebrow">志 向</span>
+          <h3>${esc(S.currentAmbition(st).name)}</h3>
+          <p>${esc(UI.ambitionDesc(st))}</p>
+          <div class="gauge-track"><i style="width:${S.ambitionProgress(st)}%"></i></div>
+        </section>`;
+    }
+    return `
+      <section class="side-section">
+        <div class="side-section-head"><div><span class="eyebrow">基 业</span><h3>${t.cities} 城之地</h3></div><span class="rank-pill gold">${esc(st.player.title)}</span></div>
+        <div class="territory-hero">
+          <div><span>治下人口</span><b>${U.fmtNum(t.population)}</b></div>
+          <div><span>青壮</span><b>${U.fmtNum(t.ablebodied)}</b></div>
+          <div><span>世家</span><b>${t.gentry} 家</b></div>
+        </div>
+        <div class="stat-grid">
+          <div><span>户口</span><b>${U.fmtNum(t.households)}</b></div>
+          <div><span>月粮产</span><b>${U.fmtNum(t.grainOutput)}</b></div>
+          <div><span>总存粮</span><b>${U.fmtNum(t.granary)}</b></div>
+          <div><span>守军</span><b>${U.fmtNum(t.garrison)}</b></div>
+          <div><span>平均民心</span><b>${t.support}</b></div>
+          <div><span>城中世家</span><b>${esc(t.clans.slice(0, 4).join('、'))}</b></div>
+        </div>
+        <div class="territory-city-list">${cityRows}</div>
+      </section>
+      <section class="side-section ambition-card">
+        <span class="eyebrow">志 向</span>
+        <h3>${esc(S.currentAmbition(st).name)}</h3>
+        <p>${esc(UI.ambitionDesc(st))}</p>
+        <div class="gauge-track"><i style="width:${S.ambitionProgress(st)}%"></i></div>
+        ${S.canIndependence(st).ok ? '<button class="btn btn-danger btn-block" data-side-action="declare-independent">据城自立</button>' : ''}
+      </section>
+      ${st.player.faction === 'player' ? UI.puppetCardHTML(st) : ''}
+      ${st.player.faction === 'player' ? (() => {
+        const kingdom = S.canClaimKingdom(st);
+        const empire = S.canClaimEmpire(st);
+        if (st.player.empire) {
+          return `<section class="side-section royal-card"><div class="side-section-head"><div><span class="eyebrow">帝 业</span><h3>${esc(st.player.empireTitle || '皇帝')}</h3></div><span class="rank-pill gold">已称帝</span></div><p class="side-note">你已经即皇帝位。此后每一座城、每一场仗，都是在为这个新朝廷争正统。</p></section>`;
+        }
+        if (st.player.kingdom) {
+          return `<section class="side-section royal-card"><div class="side-section-head"><div><span class="eyebrow">王 业</span><h3>${esc(st.player.kingdomTitle || '镇北王')}</h3></div><span class="rank-pill gold">已称王</span></div><p class="side-note">${empire.ok ? '你已据平城或州、都级城池，可以即皇帝位。' : esc(empire.reasons.join('；'))}</p>${empire.ok ? '<button class="btn btn-primary btn-block" data-side-action="claim-empire">即皇帝位 · 耗银 300</button>' : ''}</section>`;
+        }
+        return `<section class="side-section royal-card"><div class="side-section-head"><div><span class="eyebrow">王 业</span><h3>据城称王</h3></div><span class="rank-pill">未称王</span></div><p class="side-note">${kingdom.reasons.length ? esc(kingdom.reasons.join('；')) : '已据五城，可以筑坛称王。'}</p><button class="btn ${kingdom.ok ? 'btn-primary' : 'btn-ghost'} btn-block" data-side-action="claim-kingdom" ${kingdom.ok ? '' : 'disabled'}>称镇北王 · 耗银 120</button></section>`;
+      })() : ''}`;
+  };
+
+  UI.puppetCardHTML = function (st) {
+    const puppet = st.world?.puppetEmperor;
+    if (puppet?.active) {
+      return `<section class="side-section royal-card">
+        <div class="side-section-head"><div><span class="eyebrow">挟 天 子</span><h3>奉${esc(puppet.name)}</h3></div><span class="rank-pill gold">北魏正朔</span></div>
+        <p class="side-note">北魏旧臣暂不与你为敌。可下圣旨收复城池；每二十日一次，成功看民心与世家亲疏，失败也会逼反守将。</p>
+        <button class="btn btn-primary btn-block" data-side-action="issue-edict">下圣旨 · 40 两</button>
+      </section>`;
+    }
+    const check = S.canInstallPuppet(st);
+    if (!check.ok) return '';
+    return `<section class="side-section royal-card">
+      <div class="side-section-head"><div><span class="eyebrow">挟 天 子</span><h3>奉迎傀儡皇帝</h3></div><span class="rank-pill">洛阳在手</span></div>
+      <p class="side-note">洛阳已在你手中，可奉北魏宗室为帝，以天子名义号令旧臣。</p>
+      <button class="btn btn-ghost btn-block" data-side-action="install-puppet">奉迎天子</button>
+    </section>`;
+  };
+
+  UI.courtTabHTML = function (st) {
+    if (!st.court.liege) {
+      const joinCheck = S.canJoinFaction(st);
+      if (!joinCheck.ok) {
+        return `
+          <section class="side-section">
+            <div class="side-section-head"><div><span class="eyebrow">朝 堂</span><h3>自立旗号</h3></div><span class="rank-pill">不臣</span></div>
+            <p class="side-note">${esc(joinCheck.reason)}</p>
+            <div class="court-warning"><b>你已经不是任何人的臣属</b><span>可以继续募兵、治城、结盟或征伐；但不能再以臣属身份投效他人。</span></div>
+          </section>
+          <section class="side-section court-hint">
+            <div class="hint-icon">孤</div>
+            <p>没有主上，就没有平叛的诏书；但也没有人再能猜忌你。自立，或在这边地重新挣一个出身。</p>
+          </section>`;
+      }
+      const lords = A.availableLords(st).slice(0, 4);
+      const cards = lords.map((l) => `
+        <button class="lord-card ${l.available ? '' : 'disabled'}" data-side-action="join-lord" data-faction="${l.faction.id}" ${l.available ? '' : 'disabled'}>
+          <span class="lord-seal" style="--faction:${l.faction.color}">${l.faction.seal}</span>
+          <span class="lord-copy">
+            <b>${esc(l.faction.name)} <small>${esc(l.faction.ruler)}</small></b>
+            <em>${l.available ? `${l.offer.title} · 部曲 ${l.offer.troops} 人 · 银 ${l.offer.silver} 两` : esc(l.reason)}</em>
+          </span>
+          <span class="lord-arrow">›</span>
+        </button>`).join('');
+      return `
+        <section class="side-section">
+          <div class="side-section-head"><div><span class="eyebrow">朝 堂</span><h3>白身入世</h3></div><span class="rank-pill">无主</span></div>
+          <p class="side-note">你眼下只是一名边镇戍卒。投效一方，才能得到官职、兵权与参与军议的资格。主上会给你粮饷，也会怀疑你的忠心。</p>
+          <div class="lord-list">${cards || '<p class="muted">眼下没有可投效的势力。</p>'}</div>
+          <button class="btn btn-ghost btn-block" data-side-action="open-court">详览天下诸侯</button>
+        </section>
+        <section class="side-section court-hint">
+          <div class="hint-icon">疑</div>
+          <p>投效之后，你可以向主上进言、行贿求官、请求治理城池，也可以据城自立。你的军功越大，主上的猜疑越深。</p>
+        </section>`;
+    }
+    const faction = S.faction(st, st.player.faction);
+    const next = S.nextRank(st);
+    const suspicion = S.suspicionState(st);
+    const mission = st.story.mission && (!st.story.mission.expires || st.story.mission.expires > S.dayIndex(st)) ? st.story.mission : null;
+    return `
+      <section class="side-section court-head">
+        <div class="side-section-head"><div><span class="eyebrow">朝 堂</span><h3>${esc(st.court.liegeName || '主上')}</h3></div><span class="rank-pill gold">${esc(st.player.title)}</span></div>
+        <div class="court-faction"><i style="background:${faction?.color || '#aaa'}"></i>${esc(faction?.name || '')} · ${esc(faction?.court || '')}</div>
+        <div class="court-meter">
+          <span>恩宠 <b>${Math.round(st.court.favor)}</b></span>
+          <div class="gauge-track favor"><i style="width:${st.court.favor}%"></i></div>
+        </div>
+        <div class="court-meter">
+          <span>猜疑 <b style="color:${suspicion.color}">${Math.round(st.court.suspicion)}</b><em>${suspicion.label}</em></span>
+          <div class="gauge-track suspicion"><i style="width:${st.court.suspicion}%"></i></div>
+        </div>
+        <div class="court-mini">
+          <span>军功 <b>${st.player.merit}</b></span>
+          <span>官阶 <b>${next && next.name !== S.rankData(st).name ? '将升 ' + next.title : '已至高位'}</b></span>
+        </div>
+        ${mission ? `<div class="mission-card"><span>主上之命</span><b>${esc(mission.title || '攻取城池')}</b><small>${Math.max(0, mission.expires - S.dayIndex(st))} 日内完成</small></div>` : ''}
+        ${S.suppressionTabVisible(st) ? `<button class="suppression-entry" data-side-action="open-suppression">
+          <span class="seal">平</span>
+          <span><b>${st.world.suppression?.active ? '平叛军务' : '请缨平叛'}</b><em>${st.world.suppression?.active ? `已复 ${st.world.suppression.progress}/100 · ${S.suppressionTarget(st)?.name || '进剿中'}` : '奉诏进剿，以军功换官身'}</em></span>
+          <i>›</i>
+        </button>` : ''}
+        <div class="quick-row">
+          <button class="quick-btn" data-side-action="open-court"><span>谏</span>进言</button>
+          <button class="quick-btn" data-side-action="open-court"><span>贿</span>行贿</button>
+          <button class="quick-btn" data-side-action="open-court"><span>官</span>求官</button>
+        </div>
+      </section>
+      <section class="side-section">
+        <div class="side-subhead"><span>主上之心</span><small>${suspicion.label}</small></div>
+        <p class="side-note">${st.court.suspicion >= 65
+          ? '主上已经动了疑心。再立功、再扩军，都可能成为催命符。表忠、行贿、另投他处，或先下手为强。'
+          : st.court.suspicion >= 35
+            ? '主上看你的眼神已经与从前不同。进言需谨慎，赏赐与自污有时比军功更有用。'
+            : '你尚在主上信重之中。但在这乱世，信任从来不是长久之物。'}</p>
+      </section>
+      <section class="side-section court-actions">
+        <button class="btn btn-ghost btn-block" data-side-action="open-court">入府议事</button>
+        ${S.canIndependence(st).ok ? '<button class="btn btn-danger btn-block" data-side-action="declare-independent">据城自立</button>' : ''}
+        <button class="btn btn-text btn-block" data-side-action="leave-lord">辞官去职</button>
+      </section>`;
+  };
+
+  UI.suppressionTabHTML = function (st) {
+    const sup = st.world.suppression;
+    const day = S.dayIndex(st);
+    const targets = S.suppressionTargets(st);
+    const target = S.suppressionTarget(st);
+    const check = S.canRequestSuppression(st);
+    const requestButton = (label) => `<button class="btn btn-primary btn-block" data-side-action="request-suppression">${label || '请缨平叛'}</button>`;
+
+    if (sup && sup.active) {
+      const left = Math.max(0, sup.deadlineDay - day);
+      const cityRows = targets.slice(0, 7).map((c) => {
+        const ratio = S.playerFieldPower(st) / Math.max(1, S.cityDefensePower(c));
+        return `<button class="suppression-city" data-side-action="suppression-attack" data-city-id="${c.id}">
+          <span class="suppression-city-seal" style="--faction:${S.faction(st, c.faction)?.color || '#c66'}">${c.level.slice(0, 1)}</span>
+          <span><b>${esc(c.name)}</b><small>${esc(S.faction(st, c.faction)?.name || '')} · 守 ${U.fmtNum(c.garrison)} · 粮 ${S.citySupplyDays(c)} 日</small></span>
+          <em class="${ratio >= 1.2 ? 'good' : ratio < 0.75 ? 'bad' : ''}">${U.round(ratio, 1)}</em>
+        </button>`;
+      }).join('');
+      return `
+        <section class="side-section suppression-head">
+          <div class="side-section-head"><div><span class="eyebrow">军 务 · 奉 诏</span><h3>平叛都督</h3></div><span class="rank-pill gold">${left} 日</span></div>
+          <p class="side-note">${esc(sup.liegeName || '主上')}的诏书还在案上。贼城未复，军令未销。</p>
+          <div class="suppression-gauge">
+            <span>平叛进度 <b>${Math.round(sup.progress)} / 100</b></span>
+            <div class="gauge-track"><i style="width:${sup.progress}%"></i></div>
+            <small>已复 ${sup.victories} 城 · 军功 +${sup.victories * 6}</small>
+          </div>
+          <div class="stat-grid suppression-stats">
+            <div><span>余贼城</span><b>${targets.length}</b></div>
+            <div><span>限期</span><b>${left} 日</b></div>
+            <div><span>官身</span><b>${esc(st.court.appointment || '平叛都督')}</b></div>
+            <div><span>部曲</span><b>${U.fmtNum(S.totalTroops(st))}</b></div>
+          </div>
+        </section>
+        <section class="side-section">
+          <div class="side-subhead"><span>当前军令</span><small>${target ? '择一城进剿' : '贼城已尽'}</small></div>
+          ${target ? `<button class="suppression-target" data-side-action="suppression-attack" data-city-id="${target.id}">
+            <span class="suppress-target-mark" style="--faction:${S.faction(st, target.faction)?.color || '#c66'}">${target.level.slice(0, 1)}</span>
+            <span class="suppress-target-copy">
+              <b>${esc(target.name)} <small>${esc(S.faction(st, target.faction)?.name || '')}</small></b>
+              <em>守军 ${U.fmtNum(target.garrison)} · 城防 ${Math.round(target.wall)} · 存粮 ${S.citySupplyDays(target)} 日 · 士气 ${Math.round(target.morale)}</em>
+              <i>我方可战 ${U.fmtNum(S.playerFieldPower(st))} / 守方 ${U.fmtNum(S.cityDefensePower(target))}</i>
+            </span>
+            <span class="suppress-target-arrow">›</span>
+          </button>` : '<p class="muted">目下已无贼城。等待朝廷勘验。</p>'}
+          <div class="suppression-actions">
+            <button class="btn btn-ghost btn-sm" data-side-action="suppression-cycle">换一个目标</button>
+            <button class="btn btn-primary btn-sm" data-side-action="suppression-attack" data-city-id="${target?.id || ''}" ${target ? '' : 'disabled'}>进剿此城</button>
+          </div>
+        </section>
+        <section class="side-section">
+          <div class="side-subhead"><span>贼城</span><small>${targets.length} 座</small></div>
+          <div class="suppression-city-list">${cityRows || '<p class="muted">目下已无贼城。</p>'}</div>
+          <p class="side-note">收复贼城会推进平叛进度。州城与都城权重更高；断粮、水攻与劝降都算你的军功。</p>
+        </section>`;
+    }
+
+    if (sup && sup.completed) {
+      return `
+        <section class="side-section suppression-head">
+          <div class="side-section-head"><div><span class="eyebrow">军 务 · 捷 报</span><h3>平叛功成</h3></div><span class="rank-pill gold">已复</span></div>
+          <p class="side-note">贼军一路已平。朝廷的赏赐与猜忌一同进了营门。</p>
+          <div class="stat-grid"><div><span>复城</span><b>${sup.victories}</b></div><div><span>军功</span><b>+30</b></div><div><span>声望</span><b>+18</b></div><div><span>官身</span><b>${esc(st.court.appointment || '平叛都督')}</b></div></div>
+        </section>
+        <section class="side-section">
+          ${check.ok ? requestButton('再请平叛') : `<div class="court-warning"><b>暂不另授</b><span>${esc(check.reason)}</span></div>`}
+        </section>`;
+    }
+
+    if (sup && sup.failed) {
+      return `
+        <section class="side-section suppression-head">
+          <div class="side-section-head"><div><span class="eyebrow">军 务 · 失 期</span><h3>平叛未成</h3></div><span class="rank-pill">失期</span></div>
+          <p class="side-note">诏书被收了回去。主上没有杀你，但朝堂上的位置已经空了。</p>
+        </section>
+        <section class="side-section">
+          ${check.ok ? requestButton('戴罪再请') : `<div class="court-warning"><b>朝廷未允</b><span>${esc(check.reason)}</span></div>`}
+        </section>`;
+    }
+
+    return `
+      <section class="side-section suppression-head">
+        <div class="side-section-head"><div><span class="eyebrow">军 务</span><h3>请缨平叛</h3></div><span class="rank-pill">待诏</span></div>
+        <p class="side-note">六镇已反，朝廷开平叛之科。以你目前的官身，可向主上请一道进剿的诏书。</p>
+        <div class="suppression-rules">
+          <span>贼城 <b>${targets.length}</b></span>
+          <span>首批部曲 <b>300</b></span>
+          <span>银 <b>80</b></span>
+          <span>粮 <b>120</b></span>
+        </div>
+        <div class="court-warning"><b>军令</b><span>限期五百四十日，收复贼城累计至 100 进度。失期会失宠、损声望。</span></div>
+      </section>
+      <section class="side-section">
+        ${target ? `<button class="suppression-target" data-side-action="suppression-attack" data-city-id="${target.id}">
+          <span class="suppress-target-mark" style="--faction:${S.faction(st, target.faction)?.color || '#c66'}">${target.level.slice(0, 1)}</span>
+          <span class="suppress-target-copy"><b>${esc(target.name)}</b><em>${esc(S.faction(st, target.faction)?.name || '')} · 守 ${U.fmtNum(target.garrison)} · 城防 ${Math.round(target.wall)}</em></span>
+          <span class="suppress-target-arrow">›</span>
+        </button>` : ''}
+        ${check.ok ? requestButton() : `<div class="court-warning"><b>尚不能请缨</b><span>${esc(check.reason)}</span></div>`}
+        <p class="side-note">请缨后，主上会拨一队平叛别部与开拔银粮。此后收复贼城、断粮、水攻、劝降，皆计入平叛军功。</p>
+      </section>`;
+  };
+
+  UI.requestSuppression = async function (st) {
+    const check = S.canRequestSuppression(st);
+    if (!check.ok) {
+      UI.toast(check.reason, 'warn');
+      return;
+    }
+    const target = S.suppressionTarget(st);
+    const ok = await UI.confirm({
+      title: '请缨平叛',
+      text: `你将以${st.player.title}之身，向${st.court.liegeName || '主上'}请一道平叛诏书。首期军令指向${target?.name || '贼城'}；朝廷拨平叛别部三百人、银八十两、粮一百二十石。限期五百四十日，以收复贼城计功。`,
+      confirmText: '奉诏出征',
+      cancelText: '再等一等',
+      danger: true,
+      seal: '平',
+    });
+    if (!ok) return;
+    const r = S.startSuppression(st);
+    if (!r.ok) {
+      UI.toast(r.reason, 'warn');
+      return;
+    }
+    S.save(st);
+    UI.activeTab = 'suppress';
+    UI.renderTabs();
+    UI.refresh();
+    if (r.target) {
+      UI.selectCity(r.target.id);
+      BW.Map.focusCity(r.target.id, 2.2);
+    }
+    UI.toast(`奉诏平叛。首期军令：${r.target?.name || '进剿贼军'}。`, 'success', 5200);
+  };
+
+  UI.worldTabHTML = function (st) {
+    const ranking = S.factionRanking(st).slice(0, 7);
+    const maxPower = Math.max(1, ...ranking.map((r) => r.power));
+    const joined = !!st.court.liege;
+    const independent = st.player.faction === 'player';
+    const locked = joined || independent;
+    const factionsHTML = ranking.map((r) => {
+      const f = r.faction;
+      const active = f?.id === st.player.faction;
+      const label = active ? (independent ? '我' : '我主') : independent ? '已自立' : joined ? '已择主' : U.fmtNum(r.power);
+      const content = `<span class="wf-seal" style="background:${f?.color || '#aaa'}">${f?.seal || '?'}</span>
+        <span class="wf-copy"><b>${esc(f?.name || '')}</b><small>${r.cities} 城 · ${U.fmtNum(r.troops)} 兵 · ${U.fmtNum(r.population)} 口</small>
+          <i class="wf-bar"><b style="width:${Math.round((r.power / maxPower) * 100)}%"></b></i>
+        </span>
+        <em>${label}</em>`;
+      if (locked) {
+        const title = joined ? '你已择主，不能再投他人；辞官后可重新择主' : '你已自立，不能再投他人';
+        return `<div class="world-faction ${active ? 'active' : ''} locked" title="${title}">${content}</div>`;
+      }
+      return `<button class="world-faction ${active ? 'active' : ''}" data-side-action="join-lord" data-faction="${f?.id}" ${active ? 'disabled' : ''}>${content}</button>`;
+    }).join('');
+    const wars = st.world.wars.map(([a, b]) => {
+      const fa = S.faction(st, a);
+      const fb = S.faction(st, b);
+      return `<span class="war-chip"><i style="background:${fa?.color || '#aaa'}"></i>${esc(fa?.name || a)} <b>战</b> ${esc(fb?.name || b)}<i style="background:${fb?.color || '#aaa'}"></i></span>`;
+    }).join('');
+    const coalitionsHTML = (st.world.coalitions || []).map((c) => {
+      const f = S.faction(st, c.factionId);
+      const target = S.faction(st, c.targetFaction);
+      const capital = S.getCity(st, c.capitalId);
+      return `<div class="coalition-row"><i style="background:${f?.color || '#aaa'}"></i><b>${esc(f?.name || c.factionId)}</b><span>${esc(capital?.name || '旧都')} · 讨 ${esc(target?.name || c.targetFaction)}</span></div>`;
+    }).join('');
+    const logs = st.world.log.slice(0, 7).map((l) => `<p><span>${esc(l.stamp)}</span>${esc(l.text)}</p>`).join('');
+    return `
+      <section class="side-section">
+        <div class="side-section-head"><div><span class="eyebrow">天 下</span><h3>${esc(S.stageName(st))}</h3></div><span class="rank-pill">${Math.round(st.world.tension)} 势</span></div>
+        <div class="world-tension">
+          <span>天下动荡</span>
+          <div class="gauge-track suspicion"><i style="width:${st.world.tension}%"></i></div>
+          <em>${st.world.tension > 70 ? '烽火连天' : st.world.tension > 45 ? '暗流汹涌' : '表面承平'}</em>
+        </div>
+        ${joined ? '<p class="side-note world-join-note">你已择主，不能再投他人；若辞官去职，便可重新择主。</p>' : ''}
+        ${independent ? '<p class="side-note world-join-note">你已自立旗号，不再以臣属身份投效他人。</p>' : ''}
+        <div class="world-factions">${factionsHTML}</div>
+        ${wars ? `<div class="war-list"><span>交兵</span>${wars}</div>` : ''}
+        ${coalitionsHTML ? `<div class="coalition-list"><span>盟军</span>${coalitionsHTML}</div>` : ''}
+      </section>
+      <section class="side-section">
+        <div class="side-subhead"><span>天下纪事</span><small>近报</small></div>
+        <div class="world-log">${logs || '<p class="muted">四方尚无大事。</p>'}</div>
+        <button class="btn btn-ghost btn-block" data-side-action="world-codex">翻看史鉴</button>
+      </section>`;
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 通用弹层                                                           */
+  /* ------------------------------------------------------------------ */
+  UI.isBusy = function () {
+    return !!(UI._modalState || UI.eventOpen || BW.Battle.isActive());
+  };
+
+  UI.openModal = function (opts = {}) {
+    const root = byId('modal-root');
+    if (!root) return null;
+    if (UI._modalState?.closable && opts.replace !== false) UI.closeModal();
+    const size = opts.size || 'md';
+    const layer = document.createElement('div');
+    layer.className = `modal-layer ${opts.className || ''}`;
+    layer.innerHTML = `
+      <div class="modal-backdrop" ${opts.closable !== false ? 'data-modal-close="1"' : ''}></div>
+      <article class="modal-panel modal-${size}">
+        ${opts.closable !== false ? '<button class="modal-x" data-modal-close="1" aria-label="关闭">×</button>' : ''}
+        <header class="modal-head">
+          ${opts.seal ? `<span class="modal-seal">${esc(opts.seal)}</span>` : ''}
+          <div>
+            ${opts.kicker ? `<span class="eyebrow">${esc(opts.kicker)}</span>` : ''}
+            <h2>${esc(opts.title || '')}</h2>
+          </div>
+        </header>
+        <div class="modal-body ${opts.bodyClass || ''}" id="modal-body">${opts.body || ''}</div>
+        ${opts.footer ? `<footer class="modal-footer">${opts.footer}</footer>` : ''}
+      </article>`;
+    root.innerHTML = '';
+    root.appendChild(layer);
+    requestAnimationFrame(() => layer.classList.add('is-open'));
+    UI._modalState = {
+      root: layer,
+      closable: opts.closable !== false,
+      onClose: opts.onClose,
+    };
+    layer.querySelectorAll('[data-modal-close]').forEach((el) => {
+      el.addEventListener('click', () => UI.closeModal());
+    });
+    if (opts.onMount) {
+      try { opts.onMount(layer, UI.closeModal); } catch (e) { console.warn(e); }
+    }
+    return layer;
+  };
+
+  UI.closeModal = function () {
+    const root = byId('modal-root');
+    const state = UI._modalState;
+    if (!root) return;
+    root.innerHTML = '';
+    UI._modalState = null;
+    if (state && typeof state.onClose === 'function') {
+      try { state.onClose(); } catch (e) { /* ignore */ }
+    }
+  };
+
+  UI.confirm = function (opts = {}) {
+    return new Promise((resolve) => {
+      let answered = false;
+      const layer = UI.openModal({
+        title: opts.title || '确认',
+        kicker: opts.kicker || '',
+        seal: opts.seal || '问',
+        size: 'sm',
+        closable: opts.closable !== false,
+        body: `<p class="confirm-text">${esc(opts.text || '')}</p>`,
+        footer: `<div class="modal-actions">
+          <button class="btn btn-text" data-confirm="no">${esc(opts.cancelText || '再想想')}</button>
+          <button class="btn ${opts.danger ? 'btn-danger' : 'btn-primary'}" data-confirm="yes">${esc(opts.confirmText || '确定')}</button>
+        </div>`,
+        onClose: () => { if (!answered) resolve(false); },
+        onMount: (el) => {
+          el.querySelector('[data-confirm="yes"]')?.addEventListener('click', () => {
+            answered = true;
+            UI.closeModal();
+            resolve(true);
+          });
+          el.querySelector('[data-confirm="no"]')?.addEventListener('click', () => {
+            answered = true;
+            UI.closeModal();
+            resolve(false);
+          });
+        },
+      });
+      if (!layer) resolve(false);
+    });
+  };
+
+  UI.toast = function (message, tone = 'info', duration = 3200) {
+    if (!message) return;
+    const layer = byId('toast-layer');
+    if (!layer) return;
+    const el = document.createElement('div');
+    el.className = `toast toast-${tone}`;
+    el.innerHTML = `<span class="toast-mark">${tone === 'success' ? '成' : tone === 'warn' ? '慎' : tone === 'danger' ? '危' : '闻'}</span><span>${esc(message)}</span>`;
+    layer.appendChild(el);
+    window.setTimeout(() => {
+      el.classList.add('out');
+      window.setTimeout(() => el.remove(), 380);
+    }, duration);
+  };
+
+  UI.showActionResult = function (result) {
+    if (!result) return Promise.resolve();
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        UI.closeModal();
+        resolve(true);
+      };
+      UI.openModal({
+        title: result.title || '事毕',
+        kicker: result.eyebrow || '军 报',
+        seal: result.seal || '报',
+        size: 'sm',
+        className: 'result-modal-layer',
+        closable: true,
+        body: `
+          <div class="result-scroll">
+            <p class="result-copy">${esc(result.text || '')}</p>
+            ${Array.isArray(result.lines) && result.lines.length ? `<div class="result-line-list">${result.lines.map((l) => `<span>${esc(l)}</span>`).join('')}</div>` : ''}
+            ${result.extraHTML || ''}
+          </div>`,
+        footer: `<div class="modal-actions"><button class="btn btn-primary" data-result-continue="1">继续</button></div>`,
+        onClose: () => { if (!done) { done = true; resolve(true); } },
+        onMount: (el) => {
+          el.querySelector('[data-result-continue]')?.addEventListener('click', finish);
+        },
+      });
+    });
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 事件弹层                                                           */
+  /* ------------------------------------------------------------------ */
+  UI.openEvent = function (event) {
+    if (!event || UI.eventOpen) return Promise.resolve();
+    UI.eventOpen = true;
+    const root = byId('modal-root');
+    if (!root) { UI.eventOpen = false; return Promise.resolve(); }
+    const speaker = event.speaker || null;
+    const closeChoices = () => {};
+    const render = () => {
+      root.innerHTML = `
+        <div class="modal-layer event-layer is-open">
+          <div class="modal-backdrop event-backdrop"></div>
+          <article class="event-modal ${event.ai ? 'is-ai' : ''}" role="dialog" aria-modal="true">
+            <div class="event-topline">
+              <span class="event-scene">${esc(event.scene || '')}</span>
+              <span class="event-tag">${event.ai ? '天机 · 大模型' : '天机 · 因势推演'}</span>
+            </div>
+            <div class="event-head">
+              <div class="event-title-wrap">
+                <span class="eyebrow">${event.tags && event.tags[0] ? esc(event.tags[0]) : '一 幕'}</span>
+                <h2>${esc(event.title)}</h2>
+              </div>
+              ${speaker ? `<div class="event-speaker">
+                <span class="speaker-seal">${esc(speaker.seal || speaker.name?.slice(0, 1) || '？')}</span>
+                <div><b>${esc(speaker.name || '')}</b><small>${esc(speaker.title || '')}</small></div>
+              </div>` : ''}
+            </div>
+            <div class="event-body" id="event-body">
+              ${(event.body || []).map((p, i) => `<p style="--i:${i}">${esc(p)}</p>`).join('')}
+            </div>
+            <div class="event-choices" id="event-choices"></div>
+            <footer class="event-footer">
+              <span>${event.footer || '天机 · 因势推演'}</span>
+              <span>你的选择会改写此后的局势</span>
+            </footer>
+          </article>
+        </div>`;
+      renderChoices();
+    };
+
+    const renderChoices = () => {
+      const box = root.querySelector('#event-choices');
+      if (!box) return;
+      const choicesHTML = event.choices.map((c, i) => {
+        const req = D.checkReq(BW.state, c.req);
+        return `<button class="choice ${req.ok ? '' : 'locked'}" data-choice="${i}" ${req.ok ? '' : 'disabled'}>
+          <span class="choice-index">${['甲', '乙', '丙', '丁', '戊'][i] || i + 1}</span>
+          <span class="choice-copy">
+            <b>${esc(c.label)}</b>
+            <small>${esc(c.hint || '')}</small>
+          </span>
+          <span class="choice-tail">${req.ok ? '→' : esc(req.reason || '条件不足')}</span>
+        </button>`;
+      }).join('');
+      box.innerHTML = `<div class="choice-label"><span>择 一 而 行</span><i></i></div>${choicesHTML}`;
+      box.querySelectorAll('[data-choice]').forEach((btn) => {
+        btn.addEventListener('click', () => choose(Number(btn.dataset.choice)));
+      });
+    };
+
+    const choose = async (idx) => {
+      const box = root.querySelector('#event-choices');
+      if (!box || box.dataset.locked) return;
+      box.dataset.locked = '1';
+      box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      box.insertAdjacentHTML('beforeend', '<div class="event-resolving"><span></span>天机落笔…</div>');
+      const result = await D.resolve(BW.state, event, idx);
+      if (!result.ok) {
+        UI.toast(result.reason || '此事做不得。', 'warn');
+        delete box.dataset.locked;
+        renderChoices();
+        return;
+      }
+      renderConsequence(result);
+      S.save(BW.state);
+      if (BW.UI) BW.UI.refresh();
+    };
+
+    const renderConsequence = (result) => {
+      const body = root.querySelector('#event-body');
+      const box = root.querySelector('#event-choices');
+      const footer = root.querySelector('.event-footer');
+      if (body) {
+        body.innerHTML = `<div class="consequence-mark">后 果</div><p class="consequence-text">${esc(result.result || '此事的余波，会在往后慢慢显出来。')}</p>`;
+      }
+      if (box) {
+        box.innerHTML = `
+          ${result.lines && result.lines.length ? `<div class="event-effect-lines">${result.lines.map((l) => `<span>${esc(l)}</span>`).join('')}</div>` : ''}
+          <button class="btn btn-primary event-continue" data-event-continue="1">${result.special ? '迎 战' : '承 下'}</button>`;
+        box.querySelector('[data-event-continue]')?.addEventListener('click', async () => {
+          box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+          const wasIntro = event.key === 'intro';
+          UI.eventOpen = false;
+          root.innerHTML = '';
+          UI.refresh();
+          if (result.special) await UI.handleSpecial(result.special);
+          else {
+            S.save(BW.state);
+            UI.refresh();
+          }
+          if (wasIntro) UI.afterIntro();
+        });
+      }
+      if (footer) {
+        footer.innerHTML = '<span>此选择已记入因果</span><span>天机继续推演</span>';
+      }
+    };
+
+    render();
+    return new Promise((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (!root.querySelector('.event-modal')) {
+          observer.disconnect();
+          UI.eventOpen = false;
+          resolve();
+        }
+      });
+      observer.observe(root, { childList: true });
+    });
+  };
+
+  UI.afterIntro = function () {
+    if (!BW.state) return;
+    S.save(BW.state);
+    const auto = !!BW.state.ui.autoTimeline;
+    UI.toast(auto ? '史线已启。时间会自己往前走，遇到抉择时会停下。' : '你已入局。先募一队乡勇，或去朝堂择一主而事。', 'info', 5200);
+    if (auto) {
+      window.setTimeout(() => UI.startAutoTimeline({ silent: true }), 450);
+    } else {
+      const recruit = document.querySelector('[data-action="recruit"]');
+      if (recruit) {
+        recruit.classList.add('first-glow');
+        window.setTimeout(() => recruit.classList.remove('first-glow'), 6500);
+      }
+    }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 史线自动推进                                                       */
+  /* ------------------------------------------------------------------ */
+  UI.autoRefresh = function () {
+    const st = BW.state;
+    if (!st || byId('screen-game').hidden) return;
+    UI.renderTopbar(st);
+    UI.renderCharacter(st);
+    UI.renderTabs();
+    if (BW.Map) {
+      BW.Map.setState(st);
+      BW.Map.setSelected(UI.selectedCityId || st.locationId);
+      BW.Map.updateLegend();
+    }
+    UI.updateMapHeader(st);
+    UI.renderAuto();
+  };
+
+  UI.renderAuto = function () {
+    const st = BW.state;
+    const strip = byId('auto-strip');
+    const btn = byId('btn-auto');
+    if (!strip || !btn) return;
+    const gameVisible = byId('screen-game') && !byId('screen-game').hidden;
+    const enabled = !!(st && st.ui?.autoTimeline);
+    strip.hidden = !(enabled && gameVisible);
+    btn.classList.toggle('on', !!(enabled && UI.auto.running));
+    btn.textContent = UI.auto.running ? '停' : '史';
+    btn.title = UI.auto.running ? '暂停史线自动推进' : '启动史线自动推进';
+    if (!enabled) return;
+    const troops = S.totalTroops(st);
+    const pay = troops > 0 ? Math.max(1, Math.round(troops * 0.014 + 2)) : 0;
+    const food = troops > 0 ? Math.max(1, Math.round(troops * 0.14)) : 0;
+    byId('auto-title').textContent = UI.auto.running ? '史线自动推进' : '史线已暂停';
+    byId('auto-status').textContent = UI.auto.running ? '每刻二日 · 遇事即停 · 每月自动结算钱粮' : '时间已停，点“继续”恢复';
+    byId('auto-ledger').textContent = troops > 0 ? `月耗 银${pay} · 粮${food}` : '尚无部曲';
+    byId('auto-pause').textContent = UI.auto.running ? '暂停' : '继续';
+  };
+
+  UI.startAutoTimeline = function (opts = {}) {
+    const st = BW.state;
+    if (!st || st.phase !== 'play') return;
+    UI.stopAutoTimeline({ persist: false, silent: true });
+    st.ui = st.ui || {};
+    st.ui.autoTimeline = true;
+    st.ui.historyLine = true;
+    UI.auto.running = true;
+    UI.auto.busy = false;
+    UI.auto.lastEventCheck = S.dayIndex(st);
+    UI.auto.saveDay = S.dayIndex(st);
+    UI.auto.timer = window.setInterval(() => UI.autoTick(), 620);
+    UI.renderAuto();
+    S.save(st);
+    if (!opts.silent) UI.toast('史线已启动。时间、剧情与钱粮会自己往前走。', 'info', 3800);
+  };
+
+  UI.pauseAutoTimeline = function (opts = {}) {
+    const st = BW.state;
+    if (UI.auto.timer) window.clearInterval(UI.auto.timer);
+    UI.auto.timer = null;
+    UI.auto.running = false;
+    if (st && opts.persist !== false) {
+      st.ui = st.ui || {};
+      st.ui.autoTimeline = false;
+      S.save(st);
+    }
+    UI.renderAuto();
+    if (!opts.silent) UI.toast('史线已暂停。点右上角“史”可继续。', 'info', 2600);
+  };
+
+  UI.stopAutoTimeline = function (opts = {}) {
+    UI.pauseAutoTimeline({ ...opts, silent: true });
+  };
+
+  UI.toggleAutoTimeline = function () {
+    const st = BW.state;
+    if (!st) return;
+    if (UI.auto.running) UI.pauseAutoTimeline();
+    else UI.startAutoTimeline();
+  };
+
+  UI.autoHandleInterrupts = async function (st) {
+    if (st.world.pendingDefense) {
+      const pending = st.world.pendingDefense;
+      st.world.pendingDefense = null;
+      const city = S.getCity(st, pending.cityId);
+      const prompt = await UI.confirm({
+        title: '敌军围城',
+        text: `斥候急报：${S.faction(st, pending.attackerFaction)?.name || '敌军'}已围住${city?.name || '你的城池'}。城在人在，你必须立刻决断。`,
+        confirmText: '登城',
+        cancelText: '弃城而走',
+        danger: true,
+        seal: '急',
+      });
+      if (prompt) {
+        BW.Battle.openDefense(st, pending.cityId, pending);
+      } else if (city) {
+        city.faction = pending.attackerFaction;
+        city.governor = null;
+        city.support = U.clamp(city.support - 12, 0, 100);
+        S.addChronicle(st, `弃${city.name}而走。`, 'defeat');
+        S.addLog(st, `【弃城】你放弃${city.name}，退往他处。`, 'danger');
+      }
+      return true;
+    }
+    if (st.world.pendingMajor) {
+      const ev = await D.next(st, { force: true });
+      if (ev) {
+        await UI.openEvent(ev);
+        return true;
+      }
+    }
+    return false;
+  };
+
+  UI.autoTick = async function () {
+    const st = BW.state;
+    if (!UI.auto.running || UI.auto.busy) return;
+    if (!st || st.phase !== 'play' || (byId('screen-game') && byId('screen-game').hidden)) {
+      UI.stopAutoTimeline({ persist: false, silent: true });
+      return;
+    }
+    if (UI.isBusy()) {
+      UI.renderAuto();
+      return;
+    }
+    UI.auto.busy = true;
+    try {
+      if (await UI.autoHandleInterrupts(st)) return;
+      const advance = S.advanceDays(st, UI.auto.speed, { reason: 'auto' });
+      UI.autoRefresh();
+      if (UI.checkGameOver()) return;
+      if (advance.monthChanged) {
+        const reports = (advance.reports || []).filter(Boolean);
+        reports.slice(0, 4).forEach((r) => S.addLog(st, `【月报】${r}`, 'system'));
+        if (reports.length) {
+          UI.toast(`【月结】${reports[0]}`, reports.some((r) => /缺|哗变|逃散|失期/.test(r)) ? 'warn' : 'info', 3600);
+        }
+        S.save(st);
+        UI.auto.saveDay = S.dayIndex(st);
+        UI.refresh();
+      }
+      if (await UI.autoHandleInterrupts(st)) return;
+      const day = S.dayIndex(st);
+      if (day - (UI.auto.lastEventCheck || 0) >= 20) {
+        UI.auto.lastEventCheck = day;
+        const ev = await D.maybe(st, { reason: 'auto', chance: 0.55 });
+        if (ev) {
+          await UI.openEvent(ev);
+          return;
+        }
+      }
+      if (day - (UI.auto.saveDay || 0) >= 30) {
+        S.save(st);
+        UI.auto.saveDay = day;
+      }
+    } catch (e) {
+      console.warn('auto timeline failed', e);
+      UI.pauseAutoTimeline({ silent: true });
+      UI.toast('史线推演一时凝滞，已暂停。', 'warn', 4200);
+    } finally {
+      UI.auto.busy = false;
+      UI.renderAuto();
+    }
+  };
+
+  UI.handleSpecial = async function (special) {
+    if (!special) return;
+    if (special.type === 'field') {
+      const result = await BW.Battle.openField(BW.state, special.spec || {});
+      UI.refresh();
+      S.save(BW.state);
+      if (result) {
+        UI.toast(result.victory ? '此战得胜。' : '此战不利。', result.victory ? 'success' : 'warn');
+      }
+    }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 时间推进后的处理                                                   */
+  /* ------------------------------------------------------------------ */
+  UI.afterTimeAdvance = async function (advance, opts = {}) {
+    const st = BW.state;
+    if (!st || st.phase !== 'play' || byId('screen-game').hidden) return;
+    if (UI._afterTimeLock) return;
+    UI._afterTimeLock = true;
+    try {
+      UI.refresh();
+      if (advance && advance.monthChanged) {
+        const reports = (advance.reports || []).filter(Boolean);
+        if (reports.length) {
+          UI.toast(reports[0], reports.some((r) => /缺|哗变|逃散/.test(r)) ? 'warn' : 'info', 4200);
+          reports.slice(1, 4).forEach((r) => S.addLog(st, `【月报】${r}`, 'system'));
+        }
+      }
+      if (UI.checkGameOver()) return;
+      if (st.world.pendingDefense) {
+        const pending = st.world.pendingDefense;
+        st.world.pendingDefense = null;
+        const prompt = await UI.confirm({
+          title: '敌军围城',
+          text: `斥候急报：${S.faction(st, pending.attackerFaction)?.name || '敌军'}已围住${S.getCity(st, pending.cityId)?.name || '你的城池'}。城在人在，你必须立刻决断。`,
+          confirmText: '登城',
+          cancelText: '弃城而走',
+          danger: true,
+          seal: '急',
+        });
+        if (prompt) {
+          BW.Battle.openDefense(st, pending.cityId, pending);
+          return;
+        }
+        const city = S.getCity(st, pending.cityId);
+        if (city) {
+          city.faction = pending.attackerFaction;
+          city.governor = null;
+          city.support = U.clamp(city.support - 12, 0, 100);
+          S.addChronicle(st, `弃${city.name}而走。`, 'defeat');
+        }
+      }
+      const willEvent = opts.skipEvent ? null : await D.maybe(st, { reason: opts.reason || 'action' });
+      if (willEvent) {
+        await UI.openEvent(willEvent);
+        if (UI.checkGameOver()) return;
+        S.save(st);
+        UI.refresh();
+      } else {
+        S.save(st);
+        UI.refresh();
+      }
+    } catch (e) {
+      console.warn('afterTimeAdvance failed', e);
+      UI.toast('天机一时凝滞，请再试。', 'warn');
+    } finally {
+      UI._afterTimeLock = false;
+      UI.updateSaveNote();
+    }
+  };
+
+  UI.checkGameOver = function () {
+    const st = BW.state;
+    if (!st) return false;
+    if (st.phase === 'dead' || st.player.health <= 0) {
+      if (UI._gameOverShown) return true;
+      UI._gameOverShown = true;
+      st.phase = 'dead';
+      st.ui.autoTimeline = false;
+      UI.stopAutoTimeline({ persist: true, silent: true });
+      UI.showGameOver();
+      return true;
+    }
+    return false;
+  };
+
+  UI.handleBattleClosed = function (result) {
+    if (!result || !BW.state) return;
+    S.save(BW.state);
+    UI.refresh();
+    if (BW.state.player.health <= 0) UI.checkGameOver();
+  };
+  UI.handleSiegeClosed = function (opts) {
+    if (!BW.state) return;
+    S.save(BW.state);
+    UI.refresh();
+    if (opts?.defeated && UI.checkGameOver()) return;
+    window.setTimeout(() => {
+      if (!BW.Battle.isActive() && !UI.isBusy()) UI.afterTimeAdvance(null, { reason: 'siege' });
+    }, 300);
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 具体行动弹层                                                       */
+  /* ------------------------------------------------------------------ */
+  UI.openRecruit = function (st) {
+    const city = S.currentCity(st);
+    if (!city) return;
+    const available = S.armyCapacity(st) - S.allTroops(st);
+    if (available <= 0) {
+      UI.toast('官身所限，已无法再统更多兵马。先升官或整编。', 'warn');
+      return;
+    }
+    let selectedCount = Math.min(40, available);
+    let selectedType = city.region === '朔漠' || city.region === '河套' ? '骑' : '步';
+    if (city.floodRisk >= 2) selectedType = '弓';
+    const counts = [20, 40, 80, 120].filter((n) => n <= available);
+    const clampCount = (value) => U.clamp(Math.round(Number(value) || 1), 1, Math.max(1, available));
+    const costFor = (count) => ({
+      silver: Math.round(count * 0.9 * (city.region === '朔漠' ? 1.1 : 1) * (1 - (BW.TOWNS[st.player.townId]?.mods?.recruitDiscount || 0))),
+      grain: Math.round(count * 0.25),
+    });
+    const update = (layer) => {
+      selectedCount = clampCount(selectedCount);
+      const input = layer.querySelector('#recruit-count-input');
+      if (input) input.value = String(selectedCount);
+      layer.querySelectorAll('[data-recruit-counts] button').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.count) === selectedCount);
+      });
+      const c = costFor(selectedCount);
+      const summary = layer.querySelector('#recruit-summary');
+      if (summary) {
+        summary.innerHTML = `
+          <div><span>人数</span><b>${selectedCount} 人</b></div>
+          <div><span>类型</span><b>${BW.UNIT_TYPES[selectedType].name}</b></div>
+          <div><span>耗银</span><b class="${st.resources.silver < c.silver ? 'danger' : ''}">${c.silver} 两</b></div>
+          <div><span>耗粮</span><b class="${st.resources.grain < c.grain ? 'danger' : ''}">${c.grain} 石</b></div>
+          <div><span>可募</span><b>${U.fmtInt(available)} 人</b></div>`;
+      }
+      const btn = layer.querySelector('[data-recruit-confirm]');
+      if (btn) btn.disabled = st.resources.silver < c.silver || st.resources.grain < c.grain || selectedCount <= 0 || selectedCount > available;
+    };
+    UI.openModal({
+      title: `${city.name}募兵`,
+      kicker: '军 府 · 募 兵',
+      seal: '募',
+      size: 'md',
+      closable: true,
+      body: `
+        <p class="modal-lead">乱世里的兵，一半是活不下去的农夫，一半是想赌一个出身的少年。城中青壮 ${U.fmtNum(city.ablebodied)} 人，征兵会伤及民力。</p>
+        <div class="recruit-grid">
+          <div class="field-block"><span class="field-label">募兵人数</span>
+            <div class="recruit-count-row"><input id="recruit-count-input" type="number" min="1" max="${available}" step="1" value="${selectedCount}" inputmode="numeric"><span>人</span><em>可募 ${U.fmtInt(available)} 人</em></div>
+            <div class="choice-chips" data-recruit-counts>${counts.map((n) => `<button data-count="${n}" class="${n === selectedCount ? 'active' : ''}">${n} 人</button>`).join('')}</div>
+          </div>
+          <div class="field-block"><span class="field-label">兵种</span><div class="type-chips">${['步', '骑', '弓'].map((t) => `<button data-recruit-type="${t}" class="${t === selectedType ? 'active' : ''}">${t} · ${BW.UNIT_TYPES[t].name}</button>`).join('')}</div></div>
+        </div>
+        <div class="type-note" id="recruit-type-note">${BW.UNIT_TYPES[selectedType].desc}${city.region === '朔漠' || city.region === '河套' ? ' 此地马多，骑兵更易成军。' : ''}</div>
+        <div class="recruit-summary" id="recruit-summary"></div>`,
+      footer: `<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">再想想</button><button class="btn btn-primary" data-recruit-confirm="1">成军</button></div>`,
+      onMount: (layer) => {
+        update(layer);
+        layer.querySelectorAll('[data-recruit-counts] button').forEach((b) => {
+          b.addEventListener('click', () => {
+            selectedCount = clampCount(Number(b.dataset.count));
+            update(layer);
+          });
+        });
+        layer.querySelector('#recruit-count-input')?.addEventListener('input', (e) => {
+          selectedCount = clampCount(e.target.value);
+          update(layer);
+        });
+        layer.querySelectorAll('[data-recruit-type] button').forEach((b) => {
+          b.addEventListener('click', () => {
+            selectedType = b.dataset.recruitType;
+            layer.querySelectorAll('[data-recruit-type] button').forEach((x) => x.classList.toggle('active', x === b));
+            const note = layer.querySelector('#recruit-type-note');
+            if (note) note.textContent = BW.UNIT_TYPES[selectedType].desc;
+            update(layer);
+          });
+        });
+        layer.querySelector('[data-recruit-confirm]')?.addEventListener('click', async () => {
+          const r = S.recruit(st, selectedCount, selectedType);
+          if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
+          UI.closeModal();
+          const unit = r.unit;
+          await A.finish(st, 5, {
+            reason: 'recruit',
+            message: `${r.size} 人应募入伍。`,
+            result: {
+              seal: '募',
+              title: '新兵入营',
+              text: `五日之内，城中青壮陆续入营。他们中的许多人还不会列阵，但已经学会了在点名时大声应到。${unit ? `这支队伍被编为「${unit.name}」。` : ''}`,
+              lines: [`部曲 +${r.size} 人`, `耗银 ${r.silverCost} 两`, `耗粮 ${r.grainCost} 石`, '城中青壮减少'],
+            },
+          });
+        });
+      },
+    });
+  };
+
+  UI.openReward = function (st) {
+    if (!st.army.units.length) {
+      UI.toast('没有部曲可赏。', 'warn');
+      return;
+    }
+    const options = [20, 50, 100, 200].filter((n) => n <= Math.max(20, st.resources.silver));
+    if (!options.length) {
+      UI.toast('银钱不足。', 'warn');
+      return;
+    }
+    UI.openModal({
+      title: '营中发赏',
+      kicker: '军 府 · 犒 赏',
+      seal: '赏',
+      size: 'sm',
+      body: `<p class="modal-lead">银子不会让士兵替你死，但能让他们在逃与战之间多犹豫一会儿。当前欠饷 ${st.army.arrears} 月，部曲忠心 ${S.avgLoyalty(st)}。</p>
+        <div class="reward-options">${options.map((n) => `<button data-reward="${n}"><b>${n} 两</b><small>${n >= 100 ? '厚赏' : n >= 50 ? '加餐' : '薄赏'}</small></button>`).join('')}</div>`,
+      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">算了</button></div>',
+      onMount: (layer) => {
+        layer.querySelectorAll('[data-reward]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const r = S.payBonus(st, Number(b.dataset.reward));
+            if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
+            UI.closeModal();
+            UI.toast(`发赏 ${b.dataset.reward} 两，部曲忠心 +${r.gain}。`, 'success');
+            S.save(st);
+            UI.refresh();
+          });
+        });
+      },
+    });
+  };
+
+  UI.openTravel = function (st, preferredId) {
+    const options = A.travelOptions(st);
+    if (!options.length) {
+      UI.toast('舆图上还没有可走的路。', 'warn');
+      return;
+    }
+    const sorted = preferredId
+      ? options.sort((a, b) => (a.city.id === preferredId ? -1 : b.city.id === preferredId ? 1 : a.path.days - b.path.days))
+      : options;
+    const html = sorted.slice(0, 18).map((o) => {
+      const risk = o.risk > 45 ? 'danger' : o.risk > 22 ? 'warn' : 'safe';
+      return `<button class="travel-row ${o.city.id === preferredId ? 'preferred' : ''}" data-travel="${o.city.id}" ${!o.passable ? 'disabled' : ''}>
+        <span class="travel-dest"><b>${esc(o.city.name)}</b><small>${esc(o.city.level)} · ${esc(o.city.region)}</small></span>
+        <span class="travel-path"><em>${esc(o.path.path.map((id) => S.getCity(st, id)?.name || '').join(' → '))}</em><small>${o.path.km} 里</small></span>
+        <span class="travel-meta"><b>${o.path.days} 日</b><small>耗粮 ${o.cost.grain} 石</small></span>
+        <span class="travel-risk ${risk}">险 ${o.risk}</span>
+        <span class="travel-arrow">›</span>
+      </button>`;
+    }).join('');
+    UI.openModal({
+      title: '向何处去',
+      kicker: '舆 图 · 行 军',
+      seal: '行',
+      size: 'lg',
+      body: `<p class="modal-lead">你目前在${esc(S.currentCity(st).name)}。行军消耗时日与粮秣；穿过敌境或交战地带会更危险。抵达后会进入新的一月或新的一季，天下也可能已经变了。</p>
+        <div class="travel-list">${html}</div>
+        <p class="modal-footnote">只有你已经探明的城池才在舆图上。若想开拓更远的道路，需先在剧情中得知地名。</p>`,
+      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">暂不启程</button></div>',
+      onMount: (layer) => {
+        layer.querySelectorAll('[data-travel]').forEach((b) => {
+          b.addEventListener('click', async () => {
+            if (b.disabled) return;
+            const cityId = b.dataset.travel;
+            UI.closeModal();
+            await A.travel(st, cityId);
+          });
+        });
+      },
+    });
+  };
+
+  UI.openGrainMarket = function (st, cityId) {
+    const city = S.getCity(st, cityId || st.locationId);
+    if (!city) return;
+    if (city.id !== st.locationId) { UI.toast('须在此城才能入粮市。', 'warn'); return; }
+    if (city.siege) { UI.toast('围城之中，粮市已闭。', 'warn'); return; }
+    const info = S.grainMarket(st, city);
+    if (!info) return;
+    const startQty = Math.max(1, Math.min(10, info.buyMax || info.sellMax || 1));
+    UI.openModal({
+      title: `${city.name} · 粮市`,
+      kicker: '生 计 · 粟 米',
+      seal: '粟',
+      size: 'md',
+      body: `<p class="modal-lead">城中的粟米价随季节、城池与战事浮动。买入会花银、减城中仓廪；卖出会得银、增城中仓廪。</p>
+        <div class="grain-market-sheet">
+          <div class="grain-market-prices">
+            <div><span>买价</span><b>${info.buyPrice}<small>两/石</small></b></div>
+            <div><span>卖价</span><b>${info.sellPrice}<small>两/石</small></b></div>
+            <div><span>城中</span><b>${U.fmtNum(info.cityGrain)}<small>石</small></b></div>
+            <div><span>军仓</span><b>${U.fmtNum(info.personalGrain)}<small>石</small></b></div>
+          </div>
+          <label class="grain-qty-label">交易量
+            <input id="grain-qty" type="number" min="1" step="1" value="${startQty}" inputmode="numeric">
+            <span>石</span>
+          </label>
+          <div class="grain-quick">
+            <button data-grain-qty="10">10 石</button>
+            <button data-grain-qty="50">50 石</button>
+            <button data-grain-qty="100">100 石</button>
+            <button data-grain-qty="${info.buyMax || 1}">买入上限</button>
+            <button data-grain-qty="${info.sellMax || 1}">卖出上限</button>
+          </div>
+          <div class="grain-estimate" id="grain-estimate"></div>
+          <p class="modal-footnote">买入上限 ${U.fmtNum(info.buyMax)} 石（受银钱与城中存粮限制）；卖出上限 ${U.fmtNum(info.sellMax)} 石（受你的军仓与城中仓容限制）。</p>
+        </div>`,
+      footer: `<div class="modal-actions">
+        <button class="btn btn-text" data-modal-close="1">离开粮市</button>
+        <button class="btn btn-ghost" data-grain-sell="1" ${info.sellMax ? '' : 'disabled'}>卖粮得银</button>
+        <button class="btn btn-primary" data-grain-buy="1" ${info.buyMax ? '' : 'disabled'}>买粮入仓</button>
+      </div>`,
+      onMount: (layer) => {
+        const input = layer.querySelector('#grain-qty');
+        const estimate = layer.querySelector('#grain-estimate');
+        const update = () => {
+          const qty = Math.max(0, Math.floor(Number(input?.value) || 0));
+          if (!qty) { estimate.textContent = '输入数量后显示交易额。'; return; }
+          estimate.innerHTML = `<span>买入需 <b>${U.round(qty * info.buyPrice, 1)} 两</b></span><span>卖出得 <b>${U.round(qty * info.sellPrice, 1)} 两</b></span>`;
+        };
+        input?.addEventListener('input', update);
+        update();
+        layer.querySelectorAll('[data-grain-qty]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const qty = Number(btn.dataset.grainQty);
+            if (input) input.value = String(Math.max(1, qty || 1));
+            update();
+          });
+        });
+        const doTrade = (mode) => {
+          const qty = Math.max(1, Math.floor(Number(input?.value) || 0));
+          const result = S.tradeGrain(st, city.id, mode, qty);
+          if (!result.ok) { UI.toast(result.reason, 'warn'); return; }
+          UI.closeModal();
+          S.save(st);
+          UI.refresh();
+          UI.toast(mode === 'buy' ? `买粮 ${qty} 石，付银 ${result.cost} 两。` : `卖粮 ${qty} 石，得银 ${result.revenue} 两。`, 'success', 3600);
+        };
+        layer.querySelector('[data-grain-buy]')?.addEventListener('click', () => doTrade('buy'));
+        layer.querySelector('[data-grain-sell]')?.addEventListener('click', () => doTrade('sell'));
+      },
+    });
+  };
+
+  UI.openTrade = function (st) {
+    const quotes = A.tradeQuotes(st);
+    if (!quotes.length) {
+      UI.toast('这条路上没有可赚的差价。', 'warn');
+      return;
+    }
+    const rows = quotes.map((q) => {
+      const max = Math.min(st.resources.silver, 500);
+      const def = U.clamp(Math.round(max * 0.5), 10, 200);
+      return `<div class="trade-card" data-quote="${q.id}">
+        <div class="trade-head">
+          <div><span class="trade-route">${esc(S.currentCity(st).name)} → ${esc(q.city.name)}</span><h4>贩${esc(q.goodName)}</h4></div>
+          <div class="trade-prices"><span>买 <b>${q.buy}</b></span><span>卖 <b>${q.sell}</b></span><span>差 <b class="profit">+${q.margin}</b></span></div>
+        </div>
+        <div class="trade-body">
+          <span>路 ${q.path.days} 日</span><span>耗粮 ${q.cost.grain} 石</span><span>风险 ${q.risk}</span><span>${esc(q.city.level)} · ${esc(q.city.region)}</span>
+        </div>
+        <div class="trade-invest">
+          <label>本钱 <input class="trade-amount" type="number" min="10" max="${max}" value="${def}" step="10"></label>
+          <label>随行 <input class="trade-people" type="number" min="0" max="200" value="20" step="5"> 人</label>
+          <button class="btn btn-primary btn-sm" data-trade-start="${q.id}">押货启程</button>
+          <em class="trade-est">预计净利 <b>—</b></em>
+        </div>
+      </div>`;
+    }).join('');
+    UI.openModal({
+      title: '行商',
+      kicker: '生 计 · 商 路',
+      seal: '商',
+      size: 'lg',
+      body: `<p class="modal-lead">你手上有 ${st.resources.silver} 两银、${st.resources.grain} 石粮。行商会结束在目的地，你需要自己找路回来。路上并不总是太平。</p>
+        ${S.currentCity(st) ? `<div class="grain-market-entry">
+          <span><b>${esc(S.currentCity(st).name)}粮市</b><small>本地买粮、卖粮，不必押货远行</small></span>
+          <button class="btn btn-ghost btn-sm" data-open-grain-market="1">入市</button>
+        </div>` : ''}
+        <div class="trade-list">${rows}</div>
+        <p class="modal-footnote">价格随月份、城池与路途变化。战乱与边境也许会让某些货物更值钱，也更危险。</p>`,
+      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">不做这趟买卖</button></div>',
+      onMount: (layer) => {
+        layer.querySelector('[data-open-grain-market]')?.addEventListener('click', () => {
+          UI.closeModal();
+          UI.openGrainMarket(st, st.locationId);
+        });
+        layer.querySelectorAll('.trade-card').forEach((card) => {
+          const quote = quotes.find((q) => q.id === card.dataset.quote);
+          const input = card.querySelector('.trade-amount');
+          const peopleInput = card.querySelector('.trade-people');
+          const est = card.querySelector('.trade-est b');
+          const update = () => {
+            const v = Math.max(0, Number(input.value) || 0);
+            const people = Math.min(200, Math.max(0, Math.round(Number(peopleInput.value) || 0)));
+            const qty = Math.floor(v / quote.buy);
+            const wage = U.round(people * 1.2, 1);
+            est.textContent = `${Math.max(0, Math.round(qty * (quote.sell - quote.buy) - wage))} 两`;
+          };
+          input.addEventListener('input', update);
+          peopleInput.addEventListener('input', update);
+          update();
+          card.querySelector('[data-trade-start]').addEventListener('click', () => {
+            const amount = Math.max(10, Number(input.value) || 0);
+            const people = Math.min(200, Math.max(0, Math.round(Number(peopleInput.value) || 0)));
+            UI.closeModal();
+            A.doTrade(st, quote.id, quote.good, amount, people);
+          });
+        });
+      },
+    });
+  };
+
+  UI.openCampaign = function (st, targets) {
+    const opponent = targets[0]?.city?.faction;
+    const atWar = opponent ? S.isAtWar(st, st.player.faction, opponent) : false;
+    const detachments = (st.detachments || []).filter((d) => d.status !== '行军' && d.units.some((u) => u.size > 0));
+    const maxForce = S.totalTroops(st) + detachments.reduce((n, d) => n + d.units.reduce((m, u) => m + u.size, 0), 0);
+    const rows = targets.map((t) => {
+      const ratio = S.playerFieldPower(st, maxForce) / Math.max(1, t.defense);
+      const ratioWord = ratio >= 1.6 ? '我强' : ratio >= 0.9 ? '相当' : '敌强';
+      return `<button class="campaign-card" data-target="${t.city.id}" data-defense="${t.defense}">
+        <span class="campaign-seal" style="--faction:${S.faction(st, t.city.faction)?.color || '#aaa'}">${S.faction(st, t.city.faction)?.seal || '敌'}</span>
+        <span class="campaign-copy">
+          <b>${esc(t.city.name)} <small>${esc(t.city.level)} · ${esc(S.faction(st, t.city.faction)?.name || '')}</small></b>
+          <em>守军 ${U.fmtNum(t.city.garrison)} · 城防 ${Math.round(t.city.wall)} · 存粮 ${t.supplyDays} 日 · 士气 ${Math.round(t.city.morale)}</em>
+        </span>
+        <span class="campaign-ratio ${ratio >= 1.3 ? 'good' : ratio < 0.8 ? 'bad' : ''}">${ratioWord} <b>${U.round(ratio, 1)}</b></span>
+        <span class="campaign-arrow">›</span>
+      </button>`;
+    }).join('');
+    UI.openModal({
+      title: '何城可图',
+      kicker: '军 府 · 出 征',
+      seal: '征',
+      size: 'lg',
+      body: `<p class="modal-lead">从此处出发，沿驿道相邻的敌城可以围攻。攻城不是一日之功：城中存粮、守军士气与你的兵力之比，决定他们是死守、野战还是开城。</p>
+        ${!atWar ? '<div class="war-warning"><b>尚未宣战</b><span>进攻敌城将立刻与对方势力进入交战状态。</span></div>' : ''}
+        <div class="campaign-force">
+          <label>出征兵力 <input id="campaign-force" type="number" min="1" max="${maxForce}" step="10" value="${maxForce}" inputmode="numeric"></label>
+          <span id="campaign-force-note">主力 ${U.fmtNum(S.totalTroops(st))} 人 · 可合别部</span>
+        </div>
+        <div class="campaign-armies">
+          <span class="campaign-armies-label">出征军队</span>
+          <label class="campaign-army-row locked"><input type="checkbox" checked disabled> <b>主力</b><em>${U.fmtNum(S.totalTroops(st))} 人</em><small>必出</small></label>
+          ${detachments.map((d) => `<label class="campaign-army-row"><input type="checkbox" data-campaign-det="${d.id}"> <b>${esc(d.name)}</b><em>${U.fmtNum(d.units.reduce((n, u) => n + u.size, 0))} 人</em><small>${esc(S.getCity(st, d.locationId)?.name || '驻地')} · 并入主力</small></label>`).join('')}
+          <p class="campaign-armies-note">可勾选一支或多支别部一同出征；出征期间并入主力，战后可重新分兵。</p>
+        </div>
+        <div class="campaign-list">${rows}</div>
+        <div class="campaign-factors">
+          <span>我方可战之力 <b id="campaign-power">${U.fmtNum(S.playerFieldPower(st, maxForce))}</b></span>
+          <span>军心 <b>${S.armyMorale(st)}</b></span>
+          <span>部曲 <b>${U.fmtNum(maxForce)}</b></span>
+          <span>军粮 <b>${U.fmtNum(st.resources.grain)} 石</b></span>
+        </div>`,
+      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">暂缓出兵</button></div>',
+      onMount: (layer) => {
+        const forceInput = layer.querySelector('#campaign-force');
+        const forceNote = layer.querySelector('#campaign-force-note');
+        const power = layer.querySelector('#campaign-power');
+        const getSelectedDetachments = () => [...layer.querySelectorAll('[data-campaign-det]:checked')].map((x) => x.dataset.campaignDet);
+        const getForce = () => U.clamp(Math.round(Number(forceInput?.value) || 0), 1, Math.max(1, maxForce));
+        let lastSelectedKey = '';
+        const update = () => {
+          const selected = getSelectedDetachments();
+          const selectedTroops = selected.reduce((sum, id) => {
+            const d = detachments.find((x) => x.id === id);
+            return sum + (d ? d.units.reduce((n, u) => n + u.size, 0) : 0);
+          }, 0);
+          const available = S.totalTroops(st) + selectedTroops;
+          const key = [...selected].sort().join(',');
+          if (forceInput) {
+            forceInput.max = String(Math.max(1, available));
+            if (key !== lastSelectedKey) {
+              lastSelectedKey = key;
+              forceInput.value = String(Math.max(1, available));
+            }
+          }
+          const force = Math.min(getForce(), Math.max(1, available));
+          if (forceInput) forceInput.value = String(force);
+          if (forceNote) forceNote.textContent = `主力 ${U.fmtNum(S.totalTroops(st))} 人 · 别部 ${selected.length} 支 ${U.fmtNum(selectedTroops)} 人`;
+          if (power) power.textContent = U.fmtNum(S.playerFieldPower(st, force));
+          layer.querySelectorAll('[data-target]').forEach((btn) => {
+            const defense = Number(btn.dataset.defense) || 1;
+            const ratio = S.playerFieldPower(st, force) / defense;
+            const word = ratio >= 1.6 ? '我强' : ratio >= 0.9 ? '相当' : '敌强';
+            const el = btn.querySelector('.campaign-ratio');
+            if (el) {
+              el.classList.toggle('good', ratio >= 1.3);
+              el.classList.toggle('bad', ratio < 0.8);
+              el.innerHTML = `${word} <b>${U.round(ratio, 1)}</b>`;
+            }
+          });
+        };
+        forceInput?.addEventListener('input', update);
+        layer.querySelectorAll('[data-campaign-det]').forEach((cb) => cb.addEventListener('change', update));
+        update();
+        layer.querySelectorAll('[data-target]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            await UI.openCampaignFor(st, btn.dataset.target, getForce(), getSelectedDetachments());
+          });
+        });
+      },
+    });
+  };
+
+  UI.openCampaignFor = async function (st, cityId, forceSize, detachmentIds = []) {
+    const city = S.getCity(st, cityId);
+    if (!city) return;
+    const totalBefore = S.allTroops(st);
+    if (!totalBefore) { UI.toast('没有部曲，不能攻城。', 'warn'); return; }
+    const selectedIds = (detachmentIds || []).filter((id) => (st.detachments || []).some((d) => d.id === id && d.status !== '行军'));
+    const force = U.clamp(Math.round(Number(forceSize) || totalBefore), 1, totalBefore);
+    if (city.faction === st.player.faction || city.governor === 'player') { UI.toast('这是你自己的城池。', 'warn'); return; }
+    UI.closeModal();
+    if (!S.isAtWar(st, st.player.faction, city.faction)) {
+      const ok = await UI.confirm({
+        title: '兴兵',
+        text: `此战将向${S.faction(st, city.faction)?.name || '对方'}宣战，并可能把你的主上也卷进去。你将带 ${U.fmtNum(force)} 人出征，余部留守。确定要围攻${city.name}吗？`,
+        confirmText: '兴兵攻城',
+        cancelText: '再等一等',
+        danger: true,
+        seal: '兵',
+      });
+      if (!ok) return;
+      A.declareWarOn(st, city.faction);
+    }
+    const merged = selectedIds.length ? S.mergeArmiesForCampaign(st, selectedIds) : { troops: 0 };
+    const total = S.totalTroops(st);
+    const forceNow = U.clamp(force + (merged.troops || 0), 1, Math.max(1, total));
+    S.save(st);
+    UI.refresh();
+    BW.Battle.openSiege(st, cityId, { forceSize: forceNow });
+  };
+
+  UI.openUnitDetail = function (unitId) {
+    const st = BW.state;
+    const unit = st.army.units.find((u) => u.id === unitId);
+    if (!unit) return;
+    const t = BW.UNIT_TYPES[unit.type] || BW.UNIT_TYPES['步'];
+    UI.openModal({
+      title: unit.name,
+      kicker: '部 曲 · 军 籍',
+      seal: unit.type,
+      size: 'md',
+      body: `<div class="unit-detail-head"><span class="unit-type big" style="--type-color:${t.color}">${unit.type}</span>
+        <div><h4>${esc(unit.name)} ${unit.captive ? '<em>新附</em>' : ''}</h4><p>${esc(t.desc)}</p></div></div>
+        <div class="stat-grid">
+          <div><span>人数</span><b>${U.fmtInt(unit.size)} / ${U.fmtInt(unit.maxSize)}</b></div>
+          <div><span>攻击</span><b>${unit.atk}</b></div>
+          <div><span>防御</span><b>${unit.def}</b></div>
+          <div><span>披甲率</span><b class="${(unit.armor || 0) >= 70 ? 'good' : ''}">${unit.armor || 0}%</b></div>
+          <div><span>速度</span><b>${unit.speed}</b></div>
+          <div><span>训练</span><b>${unit.training}</b></div>
+          <div><span>忠心</span><b class="${unit.loyalty < 35 ? 'danger' : ''}">${unit.loyalty}</b></div>
+          <div><span>士气</span><b>${unit.morale}</b></div>
+          <div><span>出身</span><b>${esc(S.getCity(st, unit.originCity)?.name || '边镇')}</b></div>
+        </div>
+        ${unit.loyalty < 35 ? '<p class="warning-text">这支部曲忠心不足，可能在苦战、欠饷或夜营时溃散。发赏、打散或调去后方，都是办法。</p>' : ''}`,
+      footer: `<div class="modal-actions">
+        <button class="btn btn-text" data-modal-close="1">收起</button>
+        <button class="btn btn-ghost" data-unit-armor="1" ${(unit.armor || 0) >= 95 || st.resources.silver < S.armorUpgradeCost(unit) ? 'disabled' : ''}>打造甲胄 · ${S.armorUpgradeCost(unit)} 两</button>
+        <button class="btn btn-ghost" data-unit-dismiss="1">遣散</button>
+        <button class="btn btn-primary" data-unit-reward="1">发赏</button>
+      </div>`,
+      onMount: (layer) => {
+        layer.querySelector('[data-unit-reward]')?.addEventListener('click', () => { UI.closeModal(); UI.openReward(st); });
+        layer.querySelector('[data-unit-armor]')?.addEventListener('click', () => {
+          UI.closeModal();
+          A.upgradeArmor(st, unit.id);
+        });
+        layer.querySelector('[data-unit-dismiss]')?.addEventListener('click', async () => {
+          const ok = await UI.confirm({ title: '遣散部曲', text: `确定遣散「${unit.name}」吗？这些兵会散入乡里，其中一些人可能带走军械。`, confirmText: '遣散', danger: true });
+          if (!ok) return;
+          S.removeUnit(st, unit.id);
+          S.addLog(st, `【遣散】${unit.name}解甲归乡。`, 'army');
+          UI.closeModal();
+          UI.refresh();
+          S.save(st);
+        });
+      },
+    });
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 将府、分兵与别部调遣                                               */
+  /* ------------------------------------------------------------------ */
+  UI.openGenerals = function (st) {
+    const general = S.armyGeneral(st);
+    const bonus = S.generalBonus(st);
+    const cost = 80 + (st.player.rank || 0) * 10;
+    const cards = (st.generals || []).map((g) => {
+      const assigned = st.army.generalId === g.id ? '主帅' : (st.detachments || []).some((d) => d.generalId === g.id) ? '别部' : '闲居';
+      return `<div class="general-card ${assigned !== '闲居' ? 'active' : ''}">
+        <span class="general-seal">${esc(g.seal)}</span>
+        <span class="general-copy">
+          <b>${esc(g.name)} <small>${esc(g.title)} · ${esc(assigned)}</small></b>
+          <em>统 ${g.command} · 武 ${g.might} · 智 ${g.intellect} · 忠 ${g.loyalty}</em>
+          <p>${esc(g.traitName)}：${esc(g.traitDesc)}</p>
+        </span>
+        <span class="general-actions">
+          ${g.id !== st.army.generalId ? `<button class="btn btn-ghost btn-sm" data-assign-general="${g.id}">任主帅</button>` : '<em class="general-tag">统兵中</em>'}
+        </span>
+      </div>`;
+    }).join('');
+    UI.openModal({
+      title: '将府',
+      kicker: '军 府 · 领 兵 大 将',
+      seal: '将',
+      size: 'lg',
+      body: `<p class="modal-lead">大将之才，可遇不可求。任为统帅者，会以统率、武勇与特性增益所部；将位有限，俘虏来的降将忠心较低。</p>
+        <div class="general-summary">
+          <div><span>主帅</span><b>${general ? esc(general.name) : '未设'}</b></div>
+          <div><span>攻势增益</span><b>${Math.round((bonus.attack || 0) * 100)}%</b></div>
+          <div><span>守御增益</span><b>${Math.round((bonus.defense || 0) * 100)}%</b></div>
+          <div><span>将位</span><b>${(st.generals || []).length} / ${S.maxGenerals(st)}</b></div>
+        </div>
+        <div class="general-list">${cards || '<p class="muted">帐下还没有可用的大将。</p>'}</div>
+        <p class="modal-footnote">招募耗银 ${cost} 两；俘虏敌将可在城破后的降将选项里收降。</p>`,
+      footer: `<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">合上名册</button><button class="btn btn-primary" data-recruit-general="1" ${(st.generals || []).length >= S.maxGenerals(st) || st.resources.silver < cost ? 'disabled' : ''}>招贤纳将 · ${cost} 两</button></div>`,
+      onMount: (layer) => {
+        layer.querySelectorAll('[data-assign-general]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const r = S.assignGeneral(st, b.dataset.assignGeneral);
+            if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
+            S.save(st);
+            UI.closeModal();
+            UI.refresh();
+            UI.toast('主帅已换。', 'success');
+          });
+        });
+        layer.querySelector('[data-recruit-general]')?.addEventListener('click', () => {
+          const check = S.canAddGeneral(st);
+          if (!check.ok) { UI.toast(check.reason, 'warn'); return; }
+          if (st.resources.silver < cost) { UI.toast('银钱不足。', 'warn'); return; }
+          const g = S.generateGeneral(st, { title: '帐下都将' });
+          const added = S.addGeneral(st, g);
+          if (!added.ok) { UI.toast(added.reason, 'warn'); return; }
+          st.resources.silver -= cost;
+          st.stats.moneySpent += cost;
+          S.addLog(st, `【招将】${g.name}应募入营，授帐下都将。`, 'army');
+          S.save(st);
+          UI.closeModal();
+          UI.refresh();
+          UI.toast(`${g.name}入营。`, 'success');
+        });
+      },
+    });
+  };
+
+  UI.openSplitArmy = function (st) {
+    const total = S.totalTroops(st);
+    if (total <= 0) { UI.toast('没有可分的部曲。', 'warn'); return; }
+    const generalOptions = (st.generals || []).map((g) => `<option value="${g.id}">${esc(g.name)}（统 ${g.command}）</option>`).join('');
+    UI.openModal({
+      title: '分兵别部',
+      kicker: '军 府 · 别 部',
+      seal: '分',
+      size: 'md',
+      body: `<p class="modal-lead">从主帅麾下分出一支别部，可单独派往其他己方城池。别部会带走相应兵员与一名将领。</p>
+        <div class="field-block"><span class="field-label">分出人数（共 ${U.fmtInt(total)} 人）</span>
+          <input id="split-count" class="name-input" type="number" min="1" max="${total}" value="${Math.max(1, Math.floor(total / 2))}" style="height:40px;font-size:18px">
+        </div>
+        <div class="field-block"><span class="field-label">别部将领</span>
+          <select id="split-general" class="name-input" style="height:40px;font-size:13px"><option value="">不设将领</option>${generalOptions}</select>
+        </div>`,
+      footer: `<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-split-confirm="1">分兵</button></div>`,
+      onMount: (layer) => {
+        layer.querySelector('[data-split-confirm]')?.addEventListener('click', () => {
+          const count = Math.max(1, Math.min(total, Math.round(Number(layer.querySelector('#split-count')?.value) || 1)));
+          const generalId = layer.querySelector('#split-general')?.value || null;
+          const r = S.splitArmy(st, count, { generalId });
+          if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
+          S.save(st);
+          UI.closeModal();
+          UI.refresh();
+          UI.toast(`${r.detachment.name}已分立。`, 'success');
+        });
+      },
+    });
+  };
+
+  UI.openSendDetachment = function (st, detachmentId) {
+    const d = (st.detachments || []).find((x) => x.id === detachmentId);
+    if (!d) return;
+    if (d.status === '行军') { UI.toast('这支别部正在行军。', 'warn'); return; }
+    const cities = st.knownCities
+      .map((id) => S.getCity(st, id))
+      .filter((c) => c && c.id !== d.locationId);
+    if (!cities.length) { UI.toast('没有可调往的城池。', 'warn'); return; }
+    const rows = cities.map((c) => {
+      const friendly = c.faction === st.player.faction || c.governor === 'player' || c.faction === 'player';
+      return `<button class="join-card" data-detachment-dest="${c.id}">
+        <span class="join-seal" style="--faction:${S.faction(st, c.faction)?.color || '#aaa'}">${S.faction(st, c.faction)?.seal || '城'}</span>
+        <span class="join-copy"><b>${esc(c.name)} <small>${esc(c.level)}</small></b><em>守军 ${U.fmtNum(c.garrison)} · 存粮 ${S.citySupplyDays(c)} 日 · ${friendly ? '己方' : '敌境'}</em></span>
+        <span class="join-tail">${friendly ? '驻守 →' : '进击 →'}</span>
+      </button>`;
+    }).join('');
+    UI.openModal({
+      title: '调遣别部',
+      kicker: `别 部 · ${d.name}`,
+      seal: '调',
+      size: 'lg',
+      body: `<p class="modal-lead">${esc(d.name)}现有 ${U.fmtInt(d.units.reduce((n, u) => n + u.size, 0))} 人，驻于${esc(S.getCity(st, d.locationId)?.name || '驻地')}。选择目的地：己方城池则驻守，敌城则自动进击，并会向对方宣战。</p><div class="join-list">${rows}</div>`,
+      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">暂不调遣</button></div>',
+      onMount: (layer) => {
+        layer.querySelectorAll('[data-detachment-dest]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const r = S.sendDetachment(st, d.id, b.dataset.detachmentDest);
+            if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
+            S.save(st);
+            UI.closeModal();
+            UI.refresh();
+            UI.toast(`${d.name}已开拔，约 ${r.days} 日抵达。`, 'success');
+          });
+        });
+      },
+    });
+  };
+
+  UI.openDynastyName = function (st, kind) {
+    const check = kind === 'kingdom' ? S.canClaimKingdom(st) : S.canClaimEmpire(st);
+    if (!check.ok) { UI.toast(check.reasons.join('；'), 'warn', 5200); return; }
+    const fallback = st.player.dynastyName || (kind === 'kingdom' ? '大魏' : '');
+    const title = kind === 'kingdom' ? '筑坛称王' : '即皇帝位';
+    const defaultName = fallback || (kind === 'kingdom' ? '大魏' : '大魏');
+    UI.openModal({
+      title,
+      kicker: kind === 'kingdom' ? '王 业 · 定 国 号' : '帝 业 · 定 国 号',
+      seal: kind === 'kingdom' ? '王' : '帝',
+      size: 'md',
+      body: `<p class="modal-lead">${kind === 'kingdom'
+        ? '筑坛告天，先定国号。国号会写进你的称号、势力名与史册。'
+        : '即皇帝位，改元建号。国号会取代旧号，成为这个朝廷的正朔。'}</p>
+        <div class="field-block"><span class="field-label">国号</span>
+          <input id="dynasty-name" class="name-input" maxlength="4" value="${esc(defaultName)}" placeholder="例如：大魏、大燕、大夏" style="height:54px">
+          <p class="field-note">一至四字。留空则沿用旧号。</p>
+        </div>
+        <p class="modal-footnote">${kind === 'kingdom' ? `耗银 ${check.cost} 两` : `耗银 ${check.cost} 两`} · 当前可称${kind === 'kingdom' ? '王' : '帝'}</p>`,
+      footer: `<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">再想想</button><button class="btn btn-primary" data-dynasty-confirm="1">${kind === 'kingdom' ? '称王' : '称帝'}</button></div>`,
+      onMount: (layer) => {
+        layer.querySelector('[data-dynasty-confirm]')?.addEventListener('click', () => {
+          const name = layer.querySelector('#dynasty-name')?.value || '';
+          const r = kind === 'kingdom' ? S.claimKingdom(st, name) : S.claimEmpire(st, name);
+          if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
+          S.save(st);
+          UI.closeModal();
+          UI.refresh();
+          UI.toast(`国号已定：${r.dynasty}。`, 'success');
+        });
+      },
+    });
+  };
+
+  UI.openPuppet = function (st) {
+    const check = S.canInstallPuppet(st);
+    if (!check.ok) { UI.toast(check.reasons.join('；'), 'warn'); return; }
+    UI.openModal({
+      title: '奉迎天子',
+      kicker: '洛 阳 · 挟 天 子',
+      seal: '奉',
+      size: 'md',
+      body: `<p class="modal-lead">洛阳已在你手中。你可以从北魏宗室里择一人奉为皇帝，以天子名义号令旧臣；北魏诸势力暂不与你为敌。</p>
+        <div class="field-block"><span class="field-label">傀儡皇帝</span><select id="puppet-name" class="name-input" style="height:48px;font-size:14px">
+          <option value="元氏宗室">元氏宗室</option>
+          <option value="元钊">元钊</option>
+          <option value="元子攸">元子攸</option>
+          <option value="元修">元修</option>
+        </select><p class="field-note">名号只是形式；诏书能否出洛阳，要看各地守将认不认。</p></div>
+        <p class="modal-footnote">奉迎后，北魏旧臣不再与你交战；可用圣旨收复城池，但也会逼反一部分守将。</p>`,
+      footer: `<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">暂不奉迎</button><button class="btn btn-primary" data-puppet-confirm="1">奉为皇帝</button></div>`,
+      onMount: (layer) => {
+        layer.querySelector('[data-puppet-confirm]')?.addEventListener('click', () => {
+          const name = layer.querySelector('#puppet-name')?.value || '元氏宗室';
+          const r = S.installPuppet(st, name);
+          if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
+          S.save(st);
+          UI.closeModal();
+          UI.refresh();
+          UI.toast(`已奉${r.name}为帝。`, 'success');
+        });
+      },
+    });
+  };
+
+  UI.openEdict = function (st) {
+    if (!S.puppetActive(st)) { UI.toast('须先奉傀儡皇帝。', 'warn'); return; }
+    if (st.resources.silver < 40) { UI.toast('下诏需银 40 两。', 'warn'); return; }
+    const nextDay = (st.world.puppetEmperor.lastEdictDay ?? -999) + 20;
+    if ((st.world.puppetEmperor.edicts || 0) > 0 && S.dayIndex(st) < nextDay) {
+      UI.toast(`圣旨须再等 ${nextDay - S.dayIndex(st)} 日。`, 'warn');
+      return;
+    }
+    const cities = st.knownCities
+      .map((id) => S.getCity(st, id))
+      .filter((c) => c && S.canIssueEdict(st, c.id).ok);
+    const rows = cities.map((c) => {
+      const chance = S.edictChance(st, c);
+      return `<button class="join-card" data-edict-city="${c.id}">
+        <span class="join-seal" style="--faction:${S.faction(st, c.faction)?.color || '#aaa'}">${S.faction(st, c.faction)?.seal || '魏'}</span>
+        <span class="join-copy"><b>${esc(c.name)} <small>${esc(c.level)}</small></b><em>守军 ${U.fmtNum(c.garrison)} · 民心 ${Math.round(c.support)} · 奉诏可能 ${chance}%</em></span>
+        <span class="join-tail">下诏 →</span>
+      </button>`;
+    }).join('');
+    UI.openModal({
+      title: '下圣旨',
+      kicker: '奉 天 子 · 诏 书',
+      seal: '诏',
+      size: 'lg',
+      body: `<p class="modal-lead">以${esc(st.world.puppetEmperor.name)}的名义下诏，令北魏旧城开城归顺。成功则城入你手；无论成败，都可能逼反不愿奉诏的守将。</p><div class="join-list">${rows || '<p class="muted">眼下没有可下诏的北魏城池。</p>'}</div><p class="modal-footnote">耗银 40 两；每二十日可下一次。讨逆军一旦举兵，便不再受傀儡天子约束。</p>`,
+      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">收起诏书</button></div>',
+      onMount: (layer) => {
+        layer.querySelectorAll('[data-edict-city]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const r = S.issueEdict(st, b.dataset.edictCity);
+            if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
+            S.save(st);
+            UI.closeModal();
+            UI.refresh();
+            UI.toast(r.success ? `${r.city.name}奉诏归顺。` : `${r.city.name}拒诏。${r.rebel ? `${r.rebel.name}举兵讨逆。` : ''}`, r.success ? 'success' : 'warn', 5200);
+          });
+        });
+      },
+    });
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 朝堂弹层                                                           */
+  /* ------------------------------------------------------------------ */
+  UI.openCourt = function (st) {
+    if (!st.court.liege) {
+      const joinCheck = S.canJoinFaction(st);
+      if (!joinCheck.ok) {
+        UI.toast(joinCheck.reason, 'warn', 5200);
+        return;
+      }
+      const lords = A.availableLords(st);
+      const cards = lords.map((l) => `
+        <button class="join-card ${l.available ? '' : 'locked'}" data-join-lord="${l.faction.id}" ${l.available ? '' : 'disabled'}>
+          <span class="join-seal" style="--faction:${l.faction.color}">${l.faction.seal}</span>
+          <span class="join-copy">
+            <b>${esc(l.faction.name)} <small>${esc(l.faction.ruler)}</small></b>
+            <p>${esc(l.faction.desc)}</p>
+            <em>${l.available ? `${l.offer.title} · 部曲 ${l.offer.troops} 人 · 银 ${l.offer.silver} 两 · 粮 ${l.offer.grain} 石` : esc(l.reason)}</em>
+          </span>
+          <span class="join-tail">${l.available ? '投效 →' : '未可'}</span>
+        </button>`).join('');
+      UI.openModal({
+        title: '择一主而事',
+        kicker: '仕 途 · 投 效',
+        seal: '主',
+        size: 'lg',
+        body: `<p class="modal-lead">没有主上，就没有官身，也没有参与军议的资格。投效之后，你会得到一支初始部曲与一个官职；主上会赏你，也会防你。</p>
+          <div class="join-list">${cards || '<p class="muted">天下虽大，眼下却无人可投。</p>'}</div>
+          <div class="court-warning"><b>记住</b><span>主上的猜疑会随着你的军功与兵权增长。猜疑满时，最先来的往往不是封赏，而是中使。</span></div>`,
+        footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">再观风色</button></div>',
+        onMount: (layer) => {
+          layer.querySelectorAll('[data-join-lord]').forEach((b) => {
+            b.addEventListener('click', () => {
+              if (b.disabled) return;
+              UI.closeModal();
+              UI.confirmJoinLord(b.dataset.joinLord);
+            });
+          });
+        },
+      });
+      return;
+    }
+    const faction = S.faction(st, st.player.faction);
+    const cooldown = 20 - (S.dayIndex(st) - (st.court.lastAudienceDay || -999));
+    const advice = A.adviceOptions(st);
+    const adviceHTML = advice.map((a) => `
+      <button class="advice-card ${a.enabled ? '' : 'locked'}" data-advice="${a.id}" ${a.enabled ? '' : 'disabled'}>
+        <span class="advice-seal">${a.seal}</span>
+        <span class="advice-copy"><b>${esc(a.title)}</b><p>${esc(a.desc)}</p><em>风险 ${esc(a.risk)} · ${esc(a.enabled ? '可进言' : a.reason)}</em></span>
+      </button>`).join('');
+    const next = S.nextRank(st);
+    const suspicion = S.suspicionState(st);
+    UI.openModal({
+      title: faction?.court || '军府',
+      kicker: '朝 堂 · 入 府',
+      seal: faction?.seal || '朝',
+      size: 'lg',
+      body: `
+        <div class="court-modal-head">
+          <div><span>主上</span><h3>${esc(st.court.liegeName)}</h3><small>${esc(faction?.name || '')} · ${esc(st.player.title)}</small></div>
+          <div class="court-bars">
+            <span>恩宠 <b>${Math.round(st.court.favor)}</b></span><div class="gauge-track favor"><i style="width:${st.court.favor}%"></i></div>
+            <span>猜疑 <b style="color:${suspicion.color}">${Math.round(st.court.suspicion)}</b></span><div class="gauge-track suspicion"><i style="width:${st.court.suspicion}%"></i></div>
+          </div>
+        </div>
+        <div class="court-modal-note">${st.court.suspicion >= 65 ? '主上已经动疑。每一句进言，都可能被听成另一层意思。' : '帐中烛火很亮，主上的脸色却看不真切。'}</div>
+        <div class="court-section-label"><span>进言</span><small>${cooldown > 0 ? `还需 ${cooldown} 日再入府` : '择一策陈说'}</small></div>
+        <div class="advice-list">${adviceHTML}</div>
+        <div class="court-section-label"><span>人情与官位</span><small>银钱能铺路，也会留下脚印</small></div>
+        <div class="court-actions-grid">
+          <div class="court-action-card">
+            <b>行贿求官</b><p>向主上身边的人递银子。恩宠会涨，猜疑也可能跟着涨。</p>
+            <div class="inline-buttons">
+              ${[30, 60, 120].map((n) => `<button class="btn btn-ghost btn-sm" data-bribe="${n}" ${st.resources.silver < n ? 'disabled' : ''}>${n} 两</button>`).join('')}
+            </div>
+          </div>
+          <div class="court-action-card">
+            <b>以功求进</b><p>${next && next.name !== S.rankData(st).name ? `下一阶 ${next.title}，需 ${next.merit} 军功。` : '你已至当前官阶之顶。'}</p>
+            <button class="btn btn-ghost btn-sm" data-ask-promote="1" ${!next || next.name === S.rankData(st).name ? 'disabled' : ''}>请主上擢升</button>
+          </div>
+          <div class="court-action-card danger-card">
+            <b>据城自立</b><p>${S.canIndependence(st).ok ? '你已经有了自立的资本。踏出这一步，旧主就会变成敌人。' : `尚不可行：${S.canIndependence(st).reasons.join('；')}`}</p>
+            <button class="btn btn-danger btn-sm" data-court-independent="1" ${S.canIndependence(st).ok ? '' : 'disabled'}>自立</button>
+          </div>
+          <div class="court-action-card">
+            <b>辞官去职</b><p>交还印绶，离开主上。你会失去官身与俸禄，但不再受猜疑所困。</p>
+            <button class="btn btn-text btn-sm" data-court-leave="1">辞官</button>
+          </div>
+        </div>`,
+      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">退出军府</button></div>',
+      onMount: (layer) => {
+        layer.querySelectorAll('[data-advice]').forEach((b) => {
+          b.addEventListener('click', () => {
+            if (b.disabled) return;
+            const id = b.dataset.advice;
+            UI.closeModal();
+            A.doAdvice(st, id);
+          });
+        });
+        layer.querySelectorAll('[data-bribe]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const n = Number(b.dataset.bribe);
+            UI.closeModal();
+            A.doBribe(st, n);
+          });
+        });
+        layer.querySelector('[data-ask-promote]')?.addEventListener('click', () => {
+          UI.closeModal();
+          A.doPromote(st);
+        });
+        layer.querySelector('[data-court-independent]')?.addEventListener('click', () => {
+          if (!S.canIndependence(st).ok) return;
+          UI.closeModal();
+          UI.confirmIndependence(st);
+        });
+        layer.querySelector('[data-court-leave]')?.addEventListener('click', () => {
+          UI.closeModal();
+          UI.confirmLeaveLord(st);
+        });
+      },
+    });
+  };
+
+  UI.confirmJoinLord = async function (factionId) {
+    const st = BW.state;
+    const f = S.faction(st, factionId);
+    if (!f) return;
+    const joinCheck = S.canJoinFaction(st);
+    if (!joinCheck.ok) {
+      UI.toast(joinCheck.reason, 'warn', 5200);
+      return;
+    }
+    const ok = await UI.confirm({
+      title: `投效${f.name}`,
+      text: `你将带着现有部曲投效${f.name}，受${f.liege}节制，授${f.join.title}。从此有了官身，也有了主上。若日后辞官，可重新择主。`,
+      confirmText: '投效',
+      cancelText: '再想想',
+      danger: false,
+      seal: f.seal,
+    });
+    if (!ok) return;
+    UI.closeModal();
+    await A.joinLord(st, factionId);
+  };
+
+  UI.confirmIndependence = async function (st) {
+    const check = S.canIndependence(st);
+    if (!check.ok) {
+      UI.toast(check.reasons.join('；'), 'warn');
+      return;
+    }
+    const ok = await UI.confirm({
+      title: '据城自立',
+      text: '从这一刻起，你不再是任何人的臣属。旧主会视你为叛将，天下也会第一次把你当作一路势力。你的旗将出现在舆图上。',
+      confirmText: '竖旗',
+      cancelText: '再等等',
+      danger: true,
+      seal: '立',
+    });
+    if (!ok) return;
+    UI.closeModal();
+    await A.doIndependence(st);
+  };
+
+  UI.confirmLeaveLord = async function (st) {
+    if (!st.court.liege) return;
+    const ok = await UI.confirm({
+      title: '辞官去职',
+      text: `确定离开${st.court.liegeName}吗？你会失去官身、俸禄与借主上之势取得的城池，但也不再受猜疑威胁。`,
+      confirmText: '辞官',
+      cancelText: '留下',
+      danger: true,
+      seal: '去',
+    });
+    if (!ok) return;
+    UI.closeModal();
+    S.leaveFaction(st);
+    S.addChronicle(st, '辞官去职。', 'court');
+    S.save(st);
+    UI.refresh();
+    UI.toast('你解下印绶，走出军府。', 'info');
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 治城                                                               */
+  /* ------------------------------------------------------------------ */
+  UI.openCityManage = function (st, cityId) {
+    const city = S.getCity(st, cityId);
+    if (!city) return;
+    UI.selectCity(cityId);
+    if (!A.isGoverned(st, city)) {
+      UI.toast('此城不在你治下，只能查看。', 'info');
+    } else if (st.locationId !== cityId) {
+      UI.toast('须在此城才能施政。', 'info');
+    }
+    const tab = byId('tab-city-btn');
+    if (tab) tab.scrollIntoView({ behavior: 'smooth', inline: 'center' });
+  };
+
+  UI.selectCity = function (cityId) {
+    const st = BW.state;
+    if (!st || !S.getCity(st, cityId)) return;
+    UI.selectedCityId = cityId;
+    UI.activeTab = 'city';
+    if (BW.Map) BW.Map.setSelected(cityId);
+    UI.renderTabs();
+    UI.renderSide();
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 人物志                                                             */
+  /* ------------------------------------------------------------------ */
+  UI.showCharacter = function () {
+    const st = BW.state;
+    if (!st) return;
+    const rank = S.rankData(st);
+    const faction = S.faction(st, st.player.faction);
+    const origin = BW.ORIGINS[st.player.originId] || BW.ORIGINS.soldier;
+    const town = BW.TOWNS[st.player.townId] || BW.TOWNS.huaishuo;
+    const chronicle = st.chronicle.slice(0, 8).map((c) => `<li><span>${esc(c.stamp)}</span>${esc(c.text)}</li>`).join('');
+    const attrs = [['武略', st.player.martial], ['机谋', st.player.cunning], ['商贾', st.player.commerce], ['治政', st.player.governance], ['魅力', st.player.charisma]];
+    UI.openModal({
+      title: st.player.name,
+      kicker: '人 物 志',
+      seal: faction?.seal || '我',
+      size: 'lg',
+      className: 'character-modal-layer',
+      body: `
+        <div class="profile-head">
+          <div class="profile-art">${UI.heroArt(faction?.color || '#b84c38', '#d7b875')}</div>
+          <div class="profile-copy">
+            <span class="eyebrow">${esc(town.name)} · ${esc(origin.name)}</span>
+            <h3>${esc(st.player.name)}</h3>
+            <p class="profile-title">${esc(st.player.title)} · ${esc(faction?.name || '无主')}</p>
+            <p class="profile-bio">${esc(origin.desc)}</p>
+            <div class="profile-tags"><span>${esc(st.player.trait)}</span><span>${esc(bwAge(st.player.age))}</span><span>${esc(origin.tagline)}</span></div>
+            <div class="profile-attr-grid">${attrs.map(([n, v]) => `<div><span>${n}</span><b>${v}</b></div>`).join('')}</div>
+          </div>
+        </div>
+        <div class="profile-stats">
+          <div><span>体质</span><b>${Math.round(st.player.health)} / ${st.player.healthMax}</b></div>
+          <div><span>声望</span><b>${Math.round(st.player.fame)}</b></div>
+          <div><span>贪墨</span><b>${Math.round(st.player.corruption)}</b></div>
+          <div><span>官职</span><b>${esc(rank.title)}</b></div>
+          <div><span>部曲</span><b>${U.fmtInt(S.totalTroops(st))}</b></div>
+          <div><span>胜 / 败</span><b>${st.player.victories} / ${st.army.defeats}</b></div>
+          <div><span>克城</span><b>${st.stats.citiesCaptured}</b></div>
+          <div><span>俘获</span><b>${st.player.captivesTaken}</b></div>
+        </div>
+        <div class="profile-section">
+          <div class="profile-section-title"><span>来处</span></div>
+          <p class="profile-note">${esc(town.desc)}</p>
+          <p class="profile-quote">「${esc(st.player.traitDesc)}」</p>
+        </div>
+        <div class="profile-section">
+          <div class="profile-section-title"><span>纪事</span><small>只记大事</small></div>
+          <ul class="chronicle-list">${chronicle || '<li>尚无大事可记。</li>'}</ul>
+        </div>`,
+      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">收起</button></div>',
+    });
+  };
+
+  function bwAge(n) { return `${n} 岁`; }
+
+  /* ------------------------------------------------------------------ */
+  /* 设置                                                               */
+  /* ------------------------------------------------------------------ */
+  UI.showSettings = function () {
+    const s = UI.settings;
+    UI.openModal({
+      title: '卷册与天机',
+      kicker: '设 置',
+      seal: '设',
+      size: 'md',
+      body: `
+        <div class="settings-group">
+          <div class="settings-label">天机叙事</div>
+          <div class="settings-segment" data-setting-mode>
+            <button data-mode="local" class="${s.aiMode !== 'remote' ? 'active' : ''}">本地演算</button>
+            <button data-mode="remote" class="${s.aiMode === 'remote' ? 'active' : ''}">大模型现写</button>
+          </div>
+          <p class="settings-note">本地演算完全离线，由局势、人物与因果生成事件。大模型模式需要一个可用的叙事接口（本桌面版默认不附带云端密钥）。</p>
+          <label class="settings-field"><span>叙事接口</span><input id="setting-endpoint" type="text" value="${esc(s.endpoint || '/api/director')}" spellcheck="false"></label>
+          <div class="settings-inline">
+            <button class="btn btn-ghost btn-sm" data-test-ai="1">测试连接</button>
+            <span class="settings-status" id="settings-status">${s.aiMode === 'remote' ? '尚未测试' : '本地引擎运行中'}</span>
+          </div>
+        </div>
+        <div class="settings-group">
+          <div class="settings-label">阅读与动效</div>
+          <label class="settings-check"><input id="setting-motion" type="checkbox" ${s.reduceMotion ? 'checked' : ''}><span>减少动画（省电，也更安静）</span></label>
+          <label class="settings-field"><span>正文字号</span>
+            <select id="setting-font"><option value="normal" ${s.fontSize !== 'large' ? 'selected' : ''}>标准</option><option value="large" ${s.fontSize === 'large' ? 'selected' : ''}>偏大</option></select>
+          </label>
+        </div>
+        <div class="settings-group">
+          <div class="settings-label">这一卷</div>
+          <div class="settings-inline wrap">
+            <button class="btn btn-ghost btn-sm" data-setting-save="1">立即存档</button>
+            <button class="btn btn-ghost btn-sm" data-setting-title="1">回到标题</button>
+            <button class="btn btn-danger btn-sm" data-setting-restart="1">重开一局</button>
+          </div>
+          <p class="settings-note">存档保存在本机，不上传。重开一局会删除当前存档。</p>
+        </div>
+        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.20</div>`,
+      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-setting-apply="1">保存设置</button></div>',
+      onMount: (layer) => {
+        let mode = s.aiMode;
+        layer.querySelectorAll('[data-setting-mode] button').forEach((b) => {
+          b.addEventListener('click', () => {
+            mode = b.dataset.mode;
+            layer.querySelectorAll('[data-setting-mode] button').forEach((x) => x.classList.toggle('active', x === b));
+            const status = layer.querySelector('#settings-status');
+            if (status) status.textContent = mode === 'remote' ? '尚未测试' : '本地引擎运行中';
+          });
+        });
+        layer.querySelector('[data-test-ai]')?.addEventListener('click', async () => {
+          const status = layer.querySelector('#settings-status');
+          const endpoint = layer.querySelector('#setting-endpoint')?.value.trim() || '/api/director';
+          if (mode !== 'remote') {
+            if (status) status.textContent = '本地引擎正常。';
+            return;
+          }
+          if (status) status.textContent = '正在联络天机…';
+          try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 8000);
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ping: true }),
+              signal: controller.signal,
+            });
+            clearTimeout(timer);
+            if (status) status.textContent = res.ok ? '接口已回应。可以现写此后的情节。' : `接口返回 ${res.status}。请检查本机叙事服务。`;
+          } catch (e) {
+            if (status) status.textContent = '联络失败。可继续使用本地演算。';
+          }
+        });
+        layer.querySelector('[data-setting-apply]')?.addEventListener('click', () => {
+          UI.settings.aiMode = mode;
+          UI.settings.endpoint = layer.querySelector('#setting-endpoint')?.value.trim() || '/api/director';
+          UI.settings.reduceMotion = !!layer.querySelector('#setting-motion')?.checked;
+          UI.settings.fontSize = layer.querySelector('#setting-font')?.value || 'normal';
+          UI.saveSettings();
+          document.documentElement.style.fontSize = UI.settings.fontSize === 'large' ? '17px' : '16px';
+          document.body.classList.toggle('reduce-motion', UI.settings.reduceMotion);
+          UI.closeModal();
+          UI.toast('设置已记下。', 'success');
+        });
+        layer.querySelector('[data-setting-save]')?.addEventListener('click', () => {
+          if (BW.state && S.save(BW.state)) UI.toast('已记下这一段风尘。', 'success');
+          UI.updateSaveNote();
+        });
+        layer.querySelector('[data-setting-title]')?.addEventListener('click', async () => {
+          if (BW.state) S.save(BW.state);
+          UI.closeModal();
+          UI.showTitle();
+        });
+        layer.querySelector('[data-setting-restart]')?.addEventListener('click', async () => {
+          const ok = await UI.confirm({
+            title: '重开一局',
+            text: '当前存档会被覆盖。你确定要从第一日重新开始吗？',
+            confirmText: '重开',
+            danger: true,
+            seal: '重',
+          });
+          if (!ok) return;
+          S.deleteSave();
+          UI.closeModal();
+          BW.state = null;
+          UI.showCreate();
+        });
+      },
+    });
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 玩法说明与史鉴                                                     */
+  /* ------------------------------------------------------------------ */
+  UI.showHelp = function () {
+    UI.openModal({
+      title: '如何在这乱世里活下去',
+      kicker: '玩 法',
+      seal: '法',
+      size: 'lg',
+      className: 'help-modal-layer',
+      body: `
+        <div class="help-lead">
+          <p>这不是一部按章节推进的固定剧本。你走到哪里，天机就根据人物、势力、粮草、恩怨与选择，推出下一幕。没有“正确路线”，只有一条由你走出来的路。</p>
+        </div>
+        <div class="help-grid">
+          <section><span class="help-num">一</span><h4>从一个人开始</h4><p>你起初只是六镇戍卒或江左士人。先募兵、巡边或跑一趟商路，攒出第一支部曲和第一笔银粮。没有部曲，就没有攻城与自立的资格。募兵人数可以直接输入任意数字，受官身统兵上限限制；耗银耗粮按实际成军人数结算。</p></section>
+          <section><span class="help-num">二</span><h4>粮、钱、忠心</h4><p>每月自动发军饷、吃军粮。缺饷会掉忠心与士气；忠心低到一定程度，部曲会在夜里逃散或哗变。所在城池可入粮市：按当月市价买粮或卖粮，买卖会改变城中仓廪与守军可支天数。行商时可自定随行人数：人多降风险，但每人要付工钱。每个地区的匪寨有固定股数，剿尽后不会无限再生；剿匪需要部曲与时间。整编俘虏会得到一队低忠心的兵，打散则更稳但少人。</p></section>
+          <section><span class="help-num">三</span><h4>投主与猜疑</h4><p>投效一方可得官职与初始部曲，参与朝堂。在任时不能再投他人；辞官去职后可重新择主，但自立之后便不再以臣属身份投人。军功、兵权与自立倾向都会让主上猜疑。上策不一定是继续立功，行贿、表忠、献城、或者先下手为强，都能活命。</p></section>
+          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战法有突击、齐射、固守、诈败、鼓阵、死战和招降。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。</p></section>
+          <section><span class="help-num">五</span><h4>围城与存粮</h4><p>每座城都有存粮与每日消耗。围困、断粮道会耗尽守军仓廪；粮尽后守军要么开城野战，要么投降。守城方也有存粮，你围城时自己的军粮同样在减少。围城期间如果出征部队被打残，留守部曲仍在，可以撤围休整后再来。</p></section>
+          <section><span class="help-num">六</span><h4>劝降与许诺</h4><p>劝降看兵力对比、守军士气、存粮、势力大小、你的声望、许诺的赏赐与诈术。许了重赏却不兑现，天下人会记住；诈降一旦被识破，守军反而同仇敌忾。</p></section>
+          <section><span class="help-num">七</span><h4>水攻与天时</h4><p>只有临水、低洼、正值汛期或暴雨的城池才能水攻。先筑堰蓄水，再决堤灌城；城墙、仓廪、士气与人口都会受损。水攻不分军民，也会让你失去民心。</p></section>
+          <section><span class="help-num">八</span><h4>舆图会随剧情展开</h4><p>舆图只显示你已探明或当前阶段的城池。城池按州、郡、县、镇、关、牙帐分级；颜色是势力，金线是你的粮道，红叉是交战。点击城池可看人口、世家、青壮、粮产、存粮与驿路。</p></section>
+          <section><span class="help-num">九</span><h4>天机如何写下一幕</h4><p>本地天机会查看你最近做了什么、与谁结仇、粮仓还剩多少、主上是否起疑，再从数十种情势中择一展开。会记下你的选择，并在日后让它们回来找你。边镇巡夜、护粮、市集纠纷、逃卒等任务从第一天起就可能刷新；据城后才会加入城务、平叛与自立等阶段事件。洛阳或建康被非原主攻陷后，各地会抱团成立盟军，首要目标是逐出占据旧都的势力。</p></section>
+          <section><span class="help-num">十</span><h4>平叛军务</h4><p>六镇举义后，若你已投效朝廷一方，右侧会出现“平叛”。请缨可得平叛别部、开拔银粮与平叛都督的官身；收复贼城会推进进度，限期五百四十日。州城与都城权重更高，断粮、水攻、劝降都算军功。</p></section>
+          <section><span class="help-num">十一</span><h4>史线自动推进</h4><p>在标题页选择“循史入局”，或点右上角“史”按钮，可让时间自动往前走。时间、历史大事与每月军饷军粮会自动结算；遇到剧情、战事、守城和抉择时会停下等你。自动模式下仍可随时暂停。</p></section>
+          <section><span class="help-num">十二</span><h4>世家、匪患与王业</h4><p>每座城的世家不是铁板一块：各族亲疏不同，汇成粮税系数，直接影响每月粮税与粮产增长。礼聘会逐族缓和，括户则得罪高门。地区匪患有固定股数，剿尽不再再生。据城自立后所有自立选项关闭，收入城市不再有数量上限；据五城可称王，再据平城或州、都级城池可称帝，并可自定国号。占据洛阳后可奉傀儡皇帝，北魏旧臣暂不与你为敌；以圣旨收复城池，也会逼反一部分守将。</p></section>
+          <section><span class="help-num">十三</span><h4>没有终点</h4><p>你可以辅佐一位雄主，也可以据城自立、问鼎中原。这里没有必须触发的结局。活到哪一步，哪一步就是你的史书。</p></section>
+        </div>
+        <div class="help-shortcuts">
+          <span><b>Ctrl / ⌘ + S</b> 存档</span>
+          <span><b>Shift + ?</b> 玩法</span>
+          <span><b>Esc</b> 关闭弹层</span>
+          <span><b>拖动 / 滚轮</b> 舆图</span>
+          <span><b>右上“史”</b> 自动时间</span>
+        </div>`,
+      footer: `<div class="modal-actions"><button class="btn btn-text" data-help-codex="1">翻看史鉴</button><button class="btn btn-primary" data-modal-close="1">知道了</button></div>`,
+      onMount: (layer) => {
+        layer.querySelector('[data-help-codex]')?.addEventListener('click', () => {
+          UI.closeModal();
+          UI.showCodex();
+        });
+      },
+    });
+  };
+
+  UI.showCodex = function () {
+    const notes = BW.HISTORY_NOTES.map((n, i) => `
+      <article class="codex-note">
+        <div class="codex-index">卷${['一', '二', '三', '四', '五', '六', '七'][i] || i + 1}</div>
+        <div><h4>${esc(n.title)}</h4><p>${esc(n.body)}</p><span class="codex-source">${esc(n.source)}</span></div>
+      </article>`).join('');
+    UI.openModal({
+      title: '史鉴',
+      kicker: '正 光 五 年',
+      seal: '史',
+      size: 'lg',
+      className: 'codex-modal-layer',
+      body: `
+        <p class="codex-lead">六镇不是六座孤城。它们是北魏北边的军镇、马场与流放地；长江以南，萧梁的台城与江左士族又是一套不同的天下。以下是与本作系统相关的几处史势。</p>
+        <div class="codex-notes">${notes}</div>
+        <div class="codex-footnote">城池户口、储粮、驻军为“史势 + 游戏性”的估算，并非精确统计。游戏不替代史书。</div>`,
+      footer: '<div class="modal-actions"><button class="btn btn-text" data-help-game="1">回到玩法</button><button class="btn btn-primary" data-modal-close="1">合卷</button></div>',
+      onMount: (layer) => {
+        layer.querySelector('[data-help-game]')?.addEventListener('click', () => {
+          UI.closeModal();
+          UI.showHelp();
+        });
+      },
+    });
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 终局                                                               */
+  /* ------------------------------------------------------------------ */
+  UI.showGameOver = function () {
+    const st = BW.state;
+    if (!st) return;
+    const deeds = st.chronicle.slice(0, 9).map((c) => `<li><span>${esc(c.stamp)}</span>${esc(c.text)}</li>`).join('');
+    const faction = S.faction(st, st.player.faction);
+    UI.openModal({
+      title: '此卷终',
+      kicker: '你倒在了自己的时代里',
+      seal: '终',
+      size: 'md',
+      closable: false,
+      className: 'gameover-layer',
+      body: `
+        <div class="gameover-mark">终</div>
+        <p class="gameover-lead">${esc(st.player.name)}，${esc(st.player.title)}，卒于${esc(S.dateText(st, true))}。</p>
+        <p class="gameover-copy">你从${esc(st.player.townName)}的城头走出来，见过${esc(faction?.name || '边地')}的旗，也见过自己的旗。乱世没有给人太多选择，你走到的这一步，便是你的史书。</p>
+        <div class="gameover-stats">
+          <div><span>志向</span><b>${esc(S.currentAmbition(st).name)}</b></div>
+          <div><span>声望</span><b>${Math.round(st.player.fame)}</b></div>
+          <div><span>克城</span><b>${st.stats.citiesCaptured}</b></div>
+          <div><span>胜仗</span><b>${st.player.victories}</b></div>
+          <div><span>治下</span><b>${S.territories(st).length} 城</b></div>
+          <div><span>共历</span><b>${st.stats.monthsPlayed} 月</b></div>
+        </div>
+        <ul class="chronicle-list gameover-chronicle">${deeds || '<li>你没有留下多少故事。</li>'}</ul>`,
+      footer: `<div class="modal-actions"><button class="btn btn-text" data-gameover-title="1">回到标题</button><button class="btn btn-primary" data-gameover-restart="1">再开一卷</button></div>`,
+      onMount: (layer) => {
+        layer.querySelector('[data-gameover-restart]')?.addEventListener('click', () => {
+          S.deleteSave();
+          UI.closeModal();
+          UI._gameOverShown = false;
+          BW.state = null;
+          UI.showCreate();
+        });
+        layer.querySelector('[data-gameover-title]')?.addEventListener('click', () => {
+          S.deleteSave();
+          UI.closeModal();
+          UI._gameOverShown = false;
+          BW.state = null;
+          UI.showTitle();
+        });
+      },
+    });
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 对外别名与调试                                                     */
+  /* ------------------------------------------------------------------ */
+  UI.onBattleClosed = function (result) {
+    UI.handleBattleClosed(result);
+  };
+  UI.onSiegeClosed = function (opts) {
+    UI.handleSiegeClosed(opts);
+  };
+
+  BW.debug = {
+    start(opts = {}) {
+      const st = S.newGame({
+        name: opts.name || '李敢',
+        townId: opts.townId || 'huaishuo',
+        originId: opts.originId || 'soldier',
+      });
+      BW.state = st;
+      if (opts.units) {
+        S.addUnit(st, { type: '骑', size: 80, cityId: st.locationId });
+        S.addUnit(st, { type: '步', size: 60, cityId: st.locationId });
+      }
+      if (opts.troops) {
+        S.addUnit(st, { type: opts.unitType || '骑', size: opts.troops, cityId: st.locationId });
+      }
+      if (opts.join) S.joinFaction(st, opts.join);
+      if (opts.date) Object.assign(st.date, opts.date);
+      if (opts.revealAll) st.knownCities = BW.CITIES.map((c) => c.id);
+      if (opts.skipIntro) st.story.introDone = true;
+      UI.showGameScreen(st);
+      UI.refresh();
+      return st;
+    },
+    battle(spec = {}) {
+      if (!BW.state) return;
+      return BW.Battle.openField(BW.state, {
+        name: spec.name || '测试之战',
+        enemyFaction: spec.enemyFaction || 'liuzhen',
+        enemyLeader: spec.enemyLeader || '破六韩拔陵',
+        enemySize: spec.enemySize || 90,
+        enemyType: spec.enemyType || '骑',
+        enemyCount: spec.enemyCount || 1,
+        terrain: spec.terrain || '草原',
+        ...spec,
+      });
+    },
+    siege(cityId = 'woye') {
+      if (!BW.state) return;
+      return BW.Battle.openSiege(BW.state, cityId);
+    },
+    defense(cityId) {
+      if (!BW.state) return;
+      const id = cityId || BW.state.locationId;
+      const city = S.getCity(BW.state, id);
+      if (city) { city.governor = 'player'; }
+      return BW.Battle.openDefense(BW.state, id, { attackerFaction: 'liuzhen', enemySize: 1200 });
+    },
+    event() {
+      if (!BW.state) return;
+      return D.maybe(BW.state, { force: true, reason: 'debug' }).then((ev) => ev && UI.openEvent(ev));
+    },
+    major(key = 'six_garrisons') {
+      const st = BW.state;
+      if (!st) return;
+      st.world.pendingMajor = key;
+      return D.next(st, { force: true }).then((ev) => (ev ? UI.openEvent(ev) : null));
+    },
+  };
+})();

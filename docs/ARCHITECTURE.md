@@ -1,0 +1,91 @@
+# 架构说明
+
+## 目标
+
+把《北魏枭雄·六镇风起》当作一个可持续维护的单机游戏工程，而不是一次性演示页。当前基线优先保证：
+
+1. 世界数据可校验；
+2. 核心状态可测试；
+3. 存档可恢复、可迁移；
+4. Web / Windows 两个目标从同一份源码构建；
+5. 发布物可重复生成。
+
+## 运行分层
+
+```text
+index.html
+  ├─ styles/base.css        基础布局、标题页、主界面、响应式断点
+  ├─ styles/main.css        弹层、事件、战斗、围城、平叛等模块样式
+  └─ js/
+      ├─ version.js         产品版本/构建标记
+      ├─ utils.js           随机、格式化、存储、事件总线、日期
+      ├─ data.js            静态世界数据：城池、道路、势力、六镇、兵种、战法
+      ├─ state.js           游戏状态、经济、仕途、存读档、平叛、世界模拟
+      ├─ director.js        「天机」事件导演、历史大事件、后果结算
+      ├─ actions.js         行动定义与执行：募兵、行军、商行、朝堂……
+      ├─ battle.js          野战、围城、守城、水攻、劝降、俘虏
+      ├─ map.js             Canvas 舆图、投影、势力色块、路线、交互
+      ├─ ui.js              页面渲染、弹层、HUD、输入、自动史线
+      └─ main.js            启动、标题页、调试入口
+```
+
+运行时不使用打包器，全部脚本按顺序加载到全局 `window.BW` 命名空间。这是为了保持 WebView2 桌面壳、静态 Web 与调试工具共用同一套文件。工程脚本只负责校验、构建、发布，不改变运行时加载方式。
+
+## 核心不变量
+
+- `BW.CITIES` 中城池 `id` 唯一，`BW.CITY_BY_ID` 与之一致。
+- 每条道路双向可达，`BW.ROAD_ADJ` 不允许自连。
+- `BW.TOWNS` 六镇必须指向存在的城池。
+- 活跃势力必须有存在的都城。
+- `S.VERSION` 是存档 schema 版本；`BW.BUILD.version` 是产品版本，二者不要混用。
+- 投主状态由 `S.canJoinFaction` 统一约束：在任时不可改投；辞官后可重新择主；自立后不可再以臣属身份投人。`player.joinedOnce` 仅作历史标记，不再作为永久禁令。
+- 平叛状态保存在 `world.suppression`；只有玩家主导的攻城（`playerLed`）才计入平叛进度。
+- 粮市交易由 `S.grainMarket` / `S.tradeGrain` 统一处理；买粮减少城中仓廪，卖粮增加城中仓廪，价格来自 `S.market` 的当月粮价。
+- 出征兵力由 `B.openSiege(st, cityId, { forceSize })` 记录；`B.openField` 用 `spec.playerForceSize` 只生成出征部分的临时战斗单位，伤亡回写到真实部曲，留守部曲不参加战斗。
+- 围城以 `s.forceSize` 计算强攻、断粮、援军战、军粮与劝降；`s.reserveSize` 用于战斗后重算剩余出征兵力。
+- 行商随行人数由 `A.doTrade` 的 `people` 参数处理，影响工钱与遇劫风险；不改变常备军编制。
+- 出生地来自 `BW.TOWNS`，可对应北魏六镇或萧梁的建康/吴郡/会稽/京口；江南起家会按所在城池势力将玩家初始阵营设为梁。
+- 世界城池定义在 `js/data.js`，新增城池须同时补齐 `BW.ROADS`，否则会成为孤城；旧存档由 `S.migrate` 补入缺失城池。
+- 都城陷落由 `S.checkCapitalFall` 处理：记录 `world.capitalFall`，按 `BW.LEAGUE_TEMPLATES` 生成动态盟军，写入 `world.coalitions` 与战争列表；盟军目标保存在 `faction.goal`。
+- 将帅系统以 `st.generals` 与 `st.army.generalId` 保存；`B.openField` 按 `S.generalBonus` 调整部曲攻击、防御、士气与训练。
+- 部曲披甲率保存在 `unit.armor`（0–95）；`B.computeDamage` 使用 `S.armorAttackMultiplier` 与 `S.armorDefenseMultiplier` 同时放大攻防，敌军在 `buildEnemyUnits` 中按训练/城防生成披甲。
+- 自立势力 `S.maxTerritories` 返回无限名额；出征多军编组由 `S.mergeArmiesForCampaign` 把选中的别部并入主力，战后再由玩家重新分兵。
+- 称王/称帝的国号写入 `player.dynastyName`、称号与 `factions.player.name`；`S.claimKingdom`/`S.claimEmpire` 接收并格式化国号。
+- 傀儡朝政保存在 `world.puppetEmperor`；`S.isWeiBloc` 定义北魏/地方盟军，`S.isAtWar` 在奉迎期间对玩家与魏系返回非交战；`S.issueEdict` 负责圣旨归顺与创建 `anti_puppet` 讨逆军。
+- 别部保存在 `st.detachments`，每支有自己的 units/general/location/status；`S.advanceDetachments` 随 `S.advanceDays` 推进，敌城抵达时调用 `S.resolveDetachmentAssault`。
+- 匪患保存在 `world.banditry[region]`，以 total/cleared 计数，清零后不再补充。
+- 世家分族关系保存在 `city.clanRelations`；`S.gentryGrainFactor` 混合分族与总体关系，月结粮税与城中粮产增长都乘此系数。
+- 自立后 `S.canIndependence` 永久返回 false；称王/称帝由 `S.canClaimKingdom`、`S.canClaimEmpire` 控制，分别要求五城与平城/州都级城池。
+- 自动史线只推进时间与剧情，不替玩家选择事件选项。
+
+## 存档
+
+- 主键：`BW.SAVE_KEY`。
+- 备份键：`S.SAVE_BACKUP_KEY`。
+- 每次保存先备份上一份主存档；主存档解析失败时自动尝试备份，并在 UI 提示。
+- `S.migrate` 负责补全旧字段；新增字段必须在这里给默认值。
+- 存档保留 `version`（schema）与 `buildVersion`（产品版本）。
+
+## 世界模拟
+
+- 玩家行动通过 `S.advanceDays` 推进时间。
+- 每月触发 `S.monthTick`：俸禄、赋税、军饷、军粮、民心、守军、世界战事、平叛期限。
+- 历史大事件由 `S.checkTimers` 在日期/局势条件满足时写入 `world.pendingMajor`；`Director.next` 消费。
+- 自动史线由 `UI.startAutoTimeline` 驱动：每刻推进 2 日，遇到弹层、事件、战斗、守城即暂停。
+
+## 构建目标
+
+| 目标 | 入口 | 产物 |
+|---|---|---|
+| Web | `tools/build-web.cjs` | `build/web`、网页 zip |
+| Windows 便携 | `tools/build-release.ps1` | `dist/*-便携版.zip` |
+| Steam depot | `tools/build-release.ps1` | `dist/*-Steam仓库.zip` |
+| 桌面开发调试 | `desktop/MainForm.cs` + `BW_*` 环境变量 | 截图/日志 |
+
+## 已知限制
+
+- Web 当前桌面优先，手机触控与竖屏布局未完成。
+- 远程大模型叙事接口未纳入静态 Web 构建；默认本地导演。
+- Steamworks SDK、成就、云存档未接入。
+- 没有账号系统、云存档、排行榜。
+- 美术仍以程序化 SVG/CSS 为主，未进入正式商业美术管线。

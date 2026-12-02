@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>BeiweiXiaoxiong</AssemblyName>
+    <RootNamespace>BeiweiXiaoxiong</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>x64</PlatformTarget>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <DebugType>embedded</DebugType>
+    <ApplicationIcon>Resources\app.ico</ApplicationIcon>
+    <Product>北魏枭雄 · 六镇风起</Product>
+    <Company>Beiwei Xiaoxiong</Company>
+    <Description>没有固定剧本的北魏边镇权谋战争沙盒</Description>
+    <Copyright>个人游戏原型</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Microsoft.Web.WebView2.Core">
+      <HintPath>lib\Microsoft.Web.WebView2.Core.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <None Include="lib\WebView2Loader.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>WebView2Loader.dll</Link>
+    </None>
+    <None Include="Resources\wwwroot.zip">
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+      <Link>Resources\wwwroot.zip</Link>
+    </None>
+    <EmbeddedResource Include="Resources\wwwroot.zip">
+      <LogicalName>BeiweiXiaoxiong.wwwroot.zip</LogicalName>
+    </EmbeddedResource>
+    <None Include="Resources\app.ico" />
+  </ItemGroup>
+</Project>

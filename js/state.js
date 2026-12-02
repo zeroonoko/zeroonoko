@@ -1,0 +1,2902 @@
+/* 北魏枭雄 · 六镇风起 — 世界状态与规则 */
+(function () {
+  'use strict';
+  const BW = (window.BW = window.BW || {});
+  const U = BW.Utils;
+  const S = (BW.State = {});
+
+  S.VERSION = 1;
+  S.SAVE_BACKUP_KEY = 'beiwei_xiaoxiong_save_backup';
+
+  /* ------------------------------------------------------------------ */
+  /* 基础索引                                                           */
+  /* ------------------------------------------------------------------ */
+  S.getCity = function (st, id) {
+    return st && st.cityIndex ? st.cityIndex[id] : null;
+  };
+  S.faction = function (st, id) {
+    return st && st.factions ? st.factions[id] : null;
+  };
+  S.currentCity = function (st) {
+    return S.getCity(st, st.locationId);
+  };
+  S.playerFaction = function (st) {
+    return st.player.faction;
+  };
+  S.playerFactionName = function (st) {
+    const f = S.faction(st, st.player.faction);
+    return f ? f.name : '无所属';
+  };
+  S.rankData = function (st) {
+    return BW.RANKS[U.clamp(st.player.rank, 0, BW.RANKS.length - 1)];
+  };
+  S.nextRank = function (st) {
+    return BW.RANKS[U.clamp(st.player.rank + 1, 0, BW.RANKS.length - 1)];
+  };
+  S.chineseYear = function (n) {
+    const chars = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+    if (n <= 10) return chars[n];
+    if (n < 20) return '十' + chars[n - 10];
+    return String(n);
+  };
+  S.era = function (year) {
+    if (year <= 524) return { name: '正光', year: year - 519 };
+    if (year <= 527) return { name: '孝昌', year: year - 524 };
+    if (year === 528) return { name: '武泰', year: year - 527 };
+    if (year <= 530) return { name: '永安', year: year - 528 };
+    if (year === 531) return { name: '普泰', year: year - 530 };
+    if (year === 532) return { name: '中兴', year: year - 531 };
+    if (year <= 534) return { name: '永熙', year: year - 531 };
+    return { name: '', year: year - 534 };
+  };
+  S.eraYear = function (year) {
+    const e = S.era(year);
+    return e.name ? `${e.name}${S.chineseYear(e.year)}年` : `${year}年`;
+  };
+  S.monthSeasonWord = function (month) {
+    return ['孟春', '仲春', '季春', '孟夏', '仲夏', '季夏', '孟秋', '仲秋', '季秋', '孟冬', '仲冬', '季冬'][month - 1] || '';
+  };
+  S.dateText = function (st, withDay = false) {
+    const d = st.date;
+    return `${S.eraYear(d.year)} · ${S.monthSeasonWord(d.month)}${withDay ? ' · ' + U.monthNames[d.month - 1] + U.dayName(d.day) : ''}`;
+  };
+  S.dateShort = function (st) {
+    const d = st.date;
+    return `${S.eraYear(d.year)} ${U.monthNames[d.month - 1]}`;
+  };
+  S.dateStamp = function (st) {
+    const d = st.date;
+    return `${S.eraYear(d.year)}${U.monthNames[d.month - 1]}${U.dayName(d.day)}`;
+  };
+  S.dayIndex = function (st) {
+    const d = st.date;
+    return (d.year - 500) * 360 + (d.month - 1) * 30 + d.day;
+  };
+  S.daysBetween = function (a, b) {
+    return (b.year - a.year) * 360 + (b.month - a.month) * 30 + (b.day - a.day);
+  };
+  S.season = function (st) {
+    return U.getSeason(st.date.month);
+  };
+  S.isWinter = function (st) {
+    return st.date.month >= 10 || st.date.month <= 1;
+  };
+
+  S.addLog = function (st, text, type = 'misc') {
+    st.log.unshift({
+      id: 'log' + Date.now() + Math.random().toString(36).slice(2, 6),
+      text,
+      type,
+      stamp: S.dateStamp(st),
+      day: S.dayIndex(st),
+    });
+    if (st.log.length > 100) st.log.length = 100;
+    U.bus.emit('log', { st, text, type });
+  };
+  S.addChronicle = function (st, text, kind = 'event') {
+    st.chronicle.unshift({
+      id: 'chr' + Date.now() + Math.random().toString(36).slice(2, 6),
+      text,
+      kind,
+      stamp: S.dateStamp(st),
+    });
+    if (st.chronicle.length > 160) st.chronicle.length = 160;
+  };
+  S.addWorldLog = function (st, text) {
+    st.world.log.unshift({ text, stamp: S.dateStamp(st) });
+    if (st.world.log.length > 80) st.world.log.length = 80;
+    S.addLog(st, text, 'world');
+  };
+  S.setFlag = function (st, key, value = true) {
+    st.story.flags[key] = value;
+  };
+  S.getFlag = function (st, key, fallback = false) {
+    return Object.prototype.hasOwnProperty.call(st.story.flags, key) ? st.story.flags[key] : fallback;
+  };
+  S.remember = function (st, text) {
+    if (!text) return;
+    st.story.memory.unshift({ text, stamp: S.dateStamp(st) });
+    if (st.story.memory.length > 40) st.story.memory.length = 40;
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 新局                                                               */
+  /* ------------------------------------------------------------------ */
+  S.newGame = function (opts = {}) {
+    const town = BW.TOWNS[opts.townId] || BW.TOWNS.huaishuo;
+    const origin = BW.ORIGINS[opts.originId] || BW.ORIGINS.soldier;
+    const home = BW.CITY_BY_ID[town.cityId];
+    const name = (opts.name || '无名').trim().slice(0, 12) || '无名';
+    const baseStats = { martial: 44, cunning: 42, commerce: 36, governance: 38, charisma: 42 };
+    const stats = { ...baseStats };
+    Object.keys(origin.stats || {}).forEach((k) => {
+      if (typeof stats[k] === 'number') stats[k] += origin.stats[k] || 0;
+    });
+    Object.keys(town.mods || {}).forEach((k) => {
+      if (typeof stats[k] === 'number') stats[k] += town.mods[k] || 0;
+    });
+    Object.keys(stats).forEach((k) => { stats[k] = U.clamp(Math.round(stats[k]), 1, 100); });
+
+    const silver = (origin.resources.silver || 0) + (town.mods.silver || 0);
+    const grain = (origin.resources.grain || 0) + (town.mods.grain || 0) + 5;
+    const healthMax = 100 + (town.mods.health || 0);
+
+    const cities = U.deepClone(BW.CITIES);
+    const cityIndex = {};
+    cities.forEach((c) => { cityIndex[c.id] = c; });
+
+    const factions = U.deepClone(BW.FACTIONS);
+    const homeFaction = BW.FACTIONS[home.faction] && !BW.FACTIONS[home.faction].hidden ? home.faction : 'wei';
+    const initialFaction = homeFaction;
+    const isJiangnanHome = initialFaction === 'liang' && ['江东', '淮南', '荆襄', '巴蜀'].includes(home.region);
+
+    const player = {
+      name,
+      originId: origin.id,
+      originName: origin.name,
+      townId: town.cityId,
+      townName: town.name,
+      age: 19,
+      health: healthMax,
+      healthMax,
+      martial: stats.martial,
+      cunning: stats.cunning,
+      commerce: stats.commerce,
+      governance: stats.governance,
+      charisma: stats.charisma,
+      fame: 4 + (town.mods.fame || 0) + (origin.id === 'jiangnan' ? 1 : 0),
+      corruption: 0,
+      rank: 0,
+      merit: 0,
+      title: origin.id === 'jiangnan' ? '江左士人' : isJiangnanHome ? '梁地布衣' : '边镇戍卒',
+      faction: initialFaction,
+      trait: origin.trait.name,
+      traitDesc: origin.trait.desc,
+      ambition: 0,
+      battles: 0,
+      victories: 0,
+      kills: 0,
+      captivesTaken: 0,
+      betrayals: 0,
+      promisesKept: 0,
+      promisesBroken: 0,
+      joinedOnce: false,
+    };
+
+    const known = isJiangnanHome ? [] : [...BW.INITIAL_KNOWN];
+    if (!known.includes(town.cityId)) known.push(town.cityId);
+    if (isJiangnanHome) {
+      const neighborIds = (BW.ROAD_ADJ[home.id] || []).map((e) => e.to);
+      const local = BW.CITIES.filter((c) => c.faction === initialFaction
+        && (c.region === home.region || neighborIds.includes(c.id)));
+      local.forEach((c) => { if (!known.includes(c.id)) known.push(c.id); });
+    }
+
+    const st = {
+      version: S.VERSION,
+      buildVersion: BW.BUILD?.version || '0.10.0',
+      createdAt: new Date().toISOString(),
+      createdStamp: U.nowStamp(),
+      phase: 'play',
+      date: { ...BW.START_DATE },
+      locationId: town.cityId,
+      previousLocationId: null,
+      cities,
+      cityIndex,
+      factions,
+      player,
+      resources: {
+        silver: Math.max(0, silver),
+        grain: Math.max(0, grain),
+        horses: (origin.resources.horses || 0) + (town.mods.horses || 0),
+      },
+      court: {
+        liege: null,
+        liegeFaction: null,
+        liegeName: '',
+        favor: 0,
+        suspicion: 0,
+        merit: 0,
+        cooldownDay: 0,
+        lastAudienceDay: -999,
+        adviceCount: 0,
+        bribeCount: 0,
+        summons: 0,
+      },
+      army: {
+        units: [],
+        generalId: null,
+        supply: 82,
+        training: 18,
+        victories: 0,
+        defeats: 0,
+        arrears: 0,
+        lastPayDay: 0,
+        lastDrillDay: 0,
+        name: `${town.name.replace('镇', '')}部曲`,
+      },
+      generals: [],
+      detachments: [],
+      knownCities: known,
+      story: {
+        chapter: isJiangnanHome ? '江左风尘' : '边镇风尘',
+        stage: 0,
+        flags: {},
+        memory: [],
+        consequences: [],
+        focusCities: known.slice(),
+        lastEventDay: -999,
+        eventCount: 0,
+        lastAction: '',
+        recentActions: [],
+        introDone: false,
+        pendingScene: null,
+      },
+      world: {
+        tension: 22,
+        chaos: 0,
+        turn: 0,
+        rebellionTriggered: false,
+        hebeiTriggered: false,
+        guanlongTriggered: false,
+        erzhuTriggered: false,
+        liuzhenActive: false,
+        hebeiActive: false,
+        guanlongActive: false,
+        erzhuActive: false,
+        pendingMajor: null,
+        pendingDefense: null,
+        coalitions: [],
+        capitalOriginal: { luoyang: 'wei', jiankang: 'liang' },
+        capitalFall: {},
+        banditry: {},
+        wars: [
+          ['wei', 'liang'],
+          ['rouan', 'gaoche'],
+        ],
+        activeFactions: ['wei', 'rouan', 'gaoche', 'liang', 'tugu'],
+        log: [],
+        lastSimMonth: 0,
+        lastWorldAction: '',
+        majorHistory: [],
+        suppression: null,
+      },
+      weather: null,
+      log: [],
+      chronicle: [],
+      stats: {
+        daysPlayed: 0,
+        monthsPlayed: 0,
+        actions: 0,
+        battlesWon: 0,
+        battlesLost: 0,
+        citiesCaptured: 0,
+        siegesWon: 0,
+        surrendersWon: 0,
+        moneyEarned: 0,
+        moneySpent: 0,
+        grainEarned: 0,
+      },
+      ui: {
+        lastSaveAt: 0,
+        tutorialSeen: false,
+      },
+      versionLabel: '北魏枭雄·六镇风起',
+    };
+
+    // 初始世界状态
+    st.weather = S.rollWeatherForCity(cityIndex[town.cityId], st.date);
+    if (isJiangnanHome) {
+      S.addLog(st, `${town.name}的江风带着潮气。你叫${name}，今年十九岁，身上只有${st.resources.silver}两银、${st.resources.grain}石粮。`, 'life');
+      S.addLog(st, `台城的钟声照常响起，江左的士族却都在悄悄打量北方。你还没有一兵一卒。`, 'story');
+      S.addChronicle(st, `${name}起家于${town.name}，时为${S.eraYear(st.date.year)}。`, 'start');
+    } else {
+      S.addLog(st, `${town.name}的晨鼓刚响。你叫${name}，今年十九岁，身上只有${st.resources.silver}两银、${st.resources.grain}石粮。`, 'life');
+      S.addLog(st, `六镇的天要变了。你还没有一兵一卒。`, 'story');
+      S.addChronicle(st, `${name}在${town.name}从军，时为${S.eraYear(st.date.year)}。`, 'start');
+    }
+    S.ensureWorldExtras(st);
+    S.syncFactionState(st);
+    return st;
+  };
+
+  S.ensureWorldExtras = function (st) {
+    if (!st) return;
+    st.generals = st.generals || [];
+    st.detachments = st.detachments || [];
+    st.army = st.army || {};
+    st.army.generalId = st.army.generalId || null;
+    st.world = st.world || {};
+    st.world.coalitions = st.world.coalitions || [];
+    st.world.capitalOriginal = st.world.capitalOriginal || { luoyang: 'wei', jiankang: 'liang' };
+    st.world.capitalFall = st.world.capitalFall || {};
+    st.world.banditry = st.world.banditry || {};
+    const regions = U.uniq(BW.CITIES.map((c) => c.region));
+    regions.forEach((region) => {
+      if (!st.world.banditry[region]) {
+        const count = BW.CITIES.filter((c) => c.region === region).length;
+        st.world.banditry[region] = {
+          total: U.clamp(1 + Math.ceil(count / 4), 2, 5),
+          cleared: 0,
+        };
+      }
+    });
+  };
+
+  S.ensureClanRelations = function (city) {
+    if (!city) return {};
+    city.clanRelations = city.clanRelations || {};
+    (city.gentryClans || []).forEach((clan, i) => {
+      if (city.clanRelations[clan] == null) {
+        city.clanRelations[clan] = U.clamp((city.gentryRelation || 0) + (i % 2 ? -6 : 5), -100, 100);
+      }
+    });
+    return city.clanRelations;
+  };
+
+  S.clanRelation = function (st, city, clan) {
+    if (!city) return 0;
+    S.ensureClanRelations(city);
+    return city.clanRelations?.[clan] ?? city.gentryRelation ?? 0;
+  };
+
+  S.adjustClanRelation = function (st, city, clan, amount) {
+    if (!city) return 0;
+    S.ensureClanRelations(city);
+    const next = U.clamp((city.clanRelations[clan] || 0) + amount, -100, 100);
+    city.clanRelations[clan] = next;
+    return next;
+  };
+
+  S.gentryGrainFactor = function (city) {
+    if (!city) return 1;
+    S.ensureClanRelations(city);
+    const vals = (city.gentryClans || []).map((c) => city.clanRelations[c] ?? city.gentryRelation ?? 0);
+    const clanAvg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : (city.gentryRelation || 0);
+    const blended = clanAvg * 0.7 + (city.gentryRelation || 0) * 0.3;
+    return U.clamp(0.7 + blended / 200, 0.45, 1.3);
+  };
+
+  S.adjustGentryRelation = function (st, city, amount) {
+    if (!city) return;
+    city.gentryRelation = U.clamp((city.gentryRelation || 0) + amount, -100, 100);
+    S.ensureClanRelations(city);
+    (city.gentryClans || []).forEach((clan) => {
+      city.clanRelations[clan] = U.clamp((city.clanRelations[clan] || 0) + amount, -100, 100);
+    });
+  };
+
+  S.banditInfo = function (st, region) {
+    const info = st.world?.banditry?.[region] || { total: 0, cleared: 0 };
+    return {
+      total: Math.max(0, info.total || 0),
+      cleared: Math.max(0, info.cleared || 0),
+      remaining: Math.max(0, (info.total || 0) - (info.cleared || 0)),
+    };
+  };
+
+  S.clearBandit = function (st, region) {
+    const info = st.world?.banditry?.[region];
+    if (!info) return { ok: false, reason: '此地没有匪患记录。' };
+    const remaining = Math.max(0, (info.total || 0) - (info.cleared || 0));
+    if (remaining <= 0) return { ok: false, reason: '此地匪患已清，不会再生。' };
+    info.cleared = Math.min(info.total, (info.cleared || 0) + 1);
+    return { ok: true, remaining: info.total - info.cleared, info };
+  };
+
+  const GENERAL_SURNAMES = ['高', '贺拔', '侯', '段', '斛律', '王', '李', '萧', '陈', '周', '韦', '裴', '沈', '顾', '陆', '张', '杨', '独孤', '宇文', '于', '元', '崔', '郑', '卢', '窦', '刘', '尉'];
+  const GENERAL_GIVEN = ['阿六', '虎', '豹', '显', '和', '山', '寿', '洛', '肱', '欢', '泰', '荣', '景', '嵩', '绍', '纂', '侃', '度', '律', '归', '真', '钦', '穆', '昭', '玄', '庆', '延', '伏', '念', '伯'];
+  const GENERAL_TRAITS = [
+    { id: 'vanguard', name: '陷阵', desc: '亲冒矢石，所部攻势更盛。', attack: 0.08, morale: 2 },
+    { id: 'strategist', name: '持重', desc: '用兵谨慎，守御与训练更稳。', defense: 0.07, training: 2 },
+    { id: 'cavalry', name: '骁骑', desc: '善将骑兵，骑军冲击更锐。', attack: 0.05, cavalry: 0.08 },
+    { id: 'veteran', name: '老卒', desc: '久历战阵，部曲不易溃散。', morale: 3, loyalty: 2 },
+    { id: 'drillmaster', name: '练兵', desc: '平日操练严整，行军更有章法。', training: 3, defense: 0.03 },
+  ];
+
+  S.maxGenerals = function (st) {
+    return 2 + Math.min(4, Math.floor((st.player?.rank || 0) / 1.5)) + (st.player?.fame >= 40 ? 1 : 0);
+  };
+
+  S.generalBonus = function (st, generalId) {
+    let general = null;
+    if (generalId) general = (st.generals || []).find((g) => g.id === generalId);
+    else general = S.armyGeneral(st);
+    if (!general) return { attack: 0, defense: 0, morale: 0, training: 0, cavalry: 0, power: 0, general: null };
+    const trait = BW.GENERAL_TRAITS?.[general.traitId] || GENERAL_TRAITS.find((t) => t.id === general.traitId) || {};
+    const attack = 0.035 + (general.command || 50) / 520 + (trait.attack || 0);
+    const defense = 0.025 + (general.command || 50) / 760 + (trait.defense || 0);
+    const morale = Math.round((general.command || 50) / 28) + (trait.morale || 0);
+    const training = Math.round((general.command || 50) / 36) + (trait.training || 0);
+    return {
+      attack,
+      defense,
+      morale,
+      training,
+      cavalry: trait.cavalry || 0,
+      power: attack + defense * 0.55,
+      general,
+    };
+  };
+
+  S.generateGeneral = function (st, opts = {}) {
+    let seed = opts.seed || `${st.createdStamp || 'g'}:${(st.generals || []).length}:${S.dayIndex(st)}:${U.randInt(0, 999999)}`;
+    const rng = U.rng('general:' + seed);
+    let name = '';
+    for (let tries = 0; tries < 20; tries++) {
+      const sur = GENERAL_SURNAMES[Math.floor(rng() * GENERAL_SURNAMES.length)];
+      const given = GENERAL_GIVEN[Math.floor(rng() * GENERAL_GIVEN.length)];
+      name = sur + given;
+      if (!(st.generals || []).some((g) => g.name === name)) break;
+    }
+    const trait = opts.traitId
+      ? GENERAL_TRAITS.find((t) => t.id === opts.traitId) || GENERAL_TRAITS[0]
+      : GENERAL_TRAITS[Math.floor(rng() * GENERAL_TRAITS.length)];
+    const base = opts.captured ? 42 : 48;
+    const command = U.clamp(Math.round(base + rng() * 30 + (st.player.rank || 0) * 1.5), 35, 92);
+    const might = U.clamp(Math.round(40 + rng() * 42), 30, 95);
+    const intellect = U.clamp(Math.round(38 + rng() * 42), 30, 95);
+    const loyalty = U.clamp(Math.round((opts.captured ? 32 : 58) + rng() * 20), 20, 90);
+    return {
+      id: `gen_${Date.now().toString(36)}_${Math.floor(rng() * 9999).toString(36)}`,
+      name,
+      seal: name.replace(/[·\s]/g, '').slice(0, 1),
+      title: opts.title || (opts.captured ? '降将' : '军中司马'),
+      command,
+      might,
+      intellect,
+      loyalty,
+      traitId: trait.id,
+      traitName: trait.name,
+      traitDesc: trait.desc,
+      origin: opts.captured ? 'captured' : 'recruited',
+      joinedDay: S.dayIndex(st),
+    };
+  };
+
+  S.canAddGeneral = function (st, general = null) {
+    if ((st.generals || []).length >= S.maxGenerals(st)) {
+      return { ok: false, reason: `将位已满（${S.maxGenerals(st)} 人）。` };
+    }
+    if (general && (st.generals || []).some((g) => g.id === general.id || g.name === general.name)) {
+      return { ok: false, reason: '此人已在军中。' };
+    }
+    return { ok: true };
+  };
+
+  S.addGeneral = function (st, general) {
+    const check = S.canAddGeneral(st, general);
+    if (!check.ok) return check;
+    const g = general || S.generateGeneral(st);
+    st.generals.push(g);
+    return { ok: true, general: g };
+  };
+
+  S.armyGeneral = function (st) {
+    if (!st.army?.generalId) return null;
+    return (st.generals || []).find((g) => g.id === st.army.generalId) || null;
+  };
+
+  S.assignGeneral = function (st, generalId) {
+    if (!generalId) {
+      st.army.generalId = null;
+      return { ok: true };
+    }
+    const general = (st.generals || []).find((g) => g.id === generalId);
+    if (!general) return { ok: false, reason: '军中无此将。' };
+    if (st.army.generalId === generalId) return { ok: true };
+    (st.detachments || []).forEach((d) => {
+      if (d.generalId === generalId) d.generalId = null;
+    });
+    st.army.generalId = generalId;
+    general.assignedTo = 'main';
+    return { ok: true };
+  };
+
+  S.detachmentTroops = function (st) {
+    return (st.detachments || []).reduce((sum, d) => sum + (d.units || []).reduce((n, u) => n + (u.size || 0), 0), 0);
+  };
+
+  S.allTroops = function (st) {
+    return S.totalTroops(st) + S.detachmentTroops(st);
+  };
+
+  S.splitArmy = function (st, count, opts = {}) {
+    const total = S.totalTroops(st);
+    count = U.clamp(Math.round(Number(count) || 0), 1, total);
+    if (!total) return { ok: false, reason: '没有可分的部曲。' };
+    let left = count;
+    const moved = [];
+    st.army.units = st.army.units.filter((unit) => {
+      if (left <= 0) return true;
+      const take = Math.min(unit.size, left);
+      if (take <= 0) return true;
+      if (take >= unit.size) {
+        moved.push(unit);
+        left -= unit.size;
+        return false;
+      }
+      const clone = U.deepClone(unit);
+      clone.id = `${unit.id}_d${Date.now().toString(36)}${Math.floor(Math.random() * 99)}`;
+      clone.size = take;
+      clone.name = `${unit.name}·别部`;
+      unit.size -= take;
+      moved.push(clone);
+      left -= take;
+      return true;
+    });
+    if (!moved.length) return { ok: false, reason: '未能分出部曲。' };
+    let generalId = opts.generalId || null;
+    const general = generalId ? (st.generals || []).find((g) => g.id === generalId) : null;
+    if (generalId && !general) generalId = null;
+    if (generalId && st.army.generalId === generalId) st.army.generalId = null;
+    if (generalId) {
+      (st.detachments || []).forEach((d) => {
+        if (d.generalId === generalId) d.generalId = null;
+      });
+    }
+    if (general) general.assignedTo = 'detachment';
+    const d = {
+      id: `army_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`,
+      name: opts.name || `${st.army.name || '部曲'}·别部`,
+      units: moved,
+      generalId,
+      locationId: st.locationId,
+      homeId: st.locationId,
+      destinationId: null,
+      daysLeft: 0,
+      status: '驻守',
+      createdDay: S.dayIndex(st),
+    };
+    st.detachments.push(d);
+    S.addLog(st, `【分兵】你命${general ? general.name : '一名队主'}领 ${moved.reduce((n, u) => n + u.size, 0)} 人，另立一军。`, 'army');
+    return { ok: true, detachment: d, size: moved.reduce((n, u) => n + u.size, 0), general };
+  };
+
+  S.mergeArmiesForCampaign = function (st, detachmentIds) {
+    const ids = U.uniq(detachmentIds || []);
+    if (!ids.length) return { ok: true, merged: 0, troops: 0 };
+    let merged = 0;
+    let troops = 0;
+    const mergedNames = [];
+    ids.forEach((id) => {
+      const d = (st.detachments || []).find((x) => x.id === id);
+      if (!d || d.status === '行军') return;
+      const size = d.units.reduce((n, u) => n + u.size, 0);
+      if (!size) return;
+      d.units.forEach((u) => {
+        u.id = `${u.id}_m${Date.now().toString(36)}${Math.floor(Math.random() * 99)}`;
+        st.army.units.push(u);
+      });
+      if (d.generalId && !st.army.generalId) {
+        st.army.generalId = d.generalId;
+        const g = (st.generals || []).find((x) => x.id === d.generalId);
+        if (g) g.assignedTo = 'main';
+      }
+      st.detachments = st.detachments.filter((x) => x.id !== d.id);
+      merged += 1;
+      troops += size;
+      mergedNames.push(d.name);
+    });
+    if (merged) {
+      S.addLog(st, `【出征】${mergedNames.join('、')}并入主力，共 ${U.fmtInt(troops)} 人随军出征。`, 'army');
+    }
+    return { ok: merged > 0, merged, troops, names: mergedNames };
+  };
+
+  S.sendDetachment = function (st, detachmentId, cityId) {
+    const d = (st.detachments || []).find((x) => x.id === detachmentId);
+    if (!d) return { ok: false, reason: '找不到这支别部。' };
+    if (d.status === '行军') return { ok: false, reason: '这支别部正在行军。' };
+    const city = S.getCity(st, cityId);
+    if (!city) return { ok: false, reason: '没有这座城。' };
+    if (!st.knownCities.includes(city.id)) return { ok: false, reason: '尚未探明此城。' };
+    const friendly = city.faction === st.player.faction || city.governor === 'player' || city.faction === 'player';
+    const path = S.findPath(st, d.locationId, city.id);
+    if (!path) return { ok: false, reason: '没有可走的道路。' };
+    if (!friendly && !S.isAtWar(st, st.player.faction, city.faction)) {
+      S.declareWar(st, st.player.faction, city.faction, `${st.player.name}的别部向${city.name}进兵，${S.faction(st, city.faction)?.name || city.faction}与之交恶。`);
+    }
+    d.destinationId = city.id;
+    d.daysLeft = Math.max(1, path.days);
+    d.status = '行军';
+    d.pathDays = d.daysLeft;
+    S.addLog(st, `【调兵】${d.name}自${S.getCity(st, d.locationId)?.name || '驻地'}开拔，前往${city.name}，约 ${d.daysLeft} 日${friendly ? '' : '（敌境）'}。`, 'army');
+    return { ok: true, detachment: d, days: d.daysLeft, hostile: !friendly };
+  };
+
+  S.resolveDetachmentAssault = function (st, d, city) {
+    const troops = (d.units || []).reduce((n, u) => n + u.size, 0);
+    const morale = (d.units || []).length
+      ? U.sum(d.units, (u) => u.morale) / d.units.length
+      : 40;
+    const bonus = S.generalBonus(st, d.generalId);
+    const power = Math.round(troops * (0.62 + morale / 240) * (1 + bonus.attack + bonus.defense * 0.4));
+    const defense = S.cityDefensePower(city);
+    const won = power > defense * 1.02 && U.chance(68);
+    const lossPct = won ? U.rand(0.08, 0.2) : U.rand(0.2, 0.42);
+    let loss = Math.max(1, Math.round(troops * lossPct));
+    (d.units || []).forEach((u) => {
+      if (loss <= 0) return;
+      const take = Math.min(u.size, loss);
+      u.size -= take;
+      loss -= take;
+    });
+    d.units = (d.units || []).filter((u) => u.size > 0);
+    if (won) {
+      const old = city.faction;
+      S.captureCity(st, city.id, {
+        faction: st.player.faction,
+        governor: st.player.faction === 'player' ? 'player' : null,
+        sacked: false,
+        playerLed: false,
+      });
+      city.garrison = Math.max(120, city.garrison + Math.round(d.units.reduce((n, u) => n + u.size, 0) * 0.15));
+      d.locationId = city.id;
+      d.status = '驻守';
+      return {
+        won: true,
+        text: `${d.name}在${city.name}城下击溃守军，${S.faction(st, old)?.name || old}的旗号被砍落。别部折损 ${Math.round(troops * lossPct)} 人，余部入城。`,
+      };
+    }
+    d.locationId = d.homeId || st.locationId;
+    d.status = '败退';
+    if (!d.units.length) d.status = '溃散';
+    return {
+      won: false,
+      text: `${d.name}强攻${city.name}失利，折损 ${Math.round(troops * lossPct)} 人，退回${S.getCity(st, d.locationId)?.name || '驻地'}。`,
+    };
+  };
+
+  S.advanceDetachments = function (st, days) {
+    const reports = [];
+    (st.detachments || []).forEach((d) => {
+      if (d.status !== '行军') return;
+      d.daysLeft = Math.max(0, d.daysLeft - Math.max(0, days));
+      if (d.daysLeft > 0) return;
+      const dest = S.getCity(st, d.destinationId);
+      d.locationId = d.destinationId;
+      d.destinationId = null;
+      const friendly = dest && (dest.faction === st.player.faction || dest.governor === 'player' || dest.faction === 'player');
+      if (dest && !friendly) {
+        const attack = S.resolveDetachmentAssault(st, d, dest);
+        S.addLog(st, `【别部】${attack.text}`, attack.won ? 'war' : 'danger');
+        S.addWorldLog(st, `【别部】${attack.text}`);
+        reports.push(attack.text);
+        return;
+      }
+      d.status = friendly ? '驻守' : '待命';
+      const text = `${d.name}抵达${dest ? dest.name : '目的地'}，${friendly ? '就地驻守' : '在城外待命'}。`;
+      S.addLog(st, `【行军】${text}`, 'army');
+      S.addWorldLog(st, `【军报】${text}`);
+      reports.push(text);
+    });
+    return reports;
+  };
+
+  S.detachmentAt = function (st, cityId) {
+    return (st.detachments || []).filter((d) => d.locationId === cityId && d.status !== '行军');
+  };
+
+  S.syncFactionState = function (st) {
+    Object.values(st.factions).forEach((f) => {
+      if (!f.hidden && f.active) {
+        if (!st.world.activeFactions.includes(f.id)) st.world.activeFactions.push(f.id);
+      }
+    });
+    st.world.activeFactions = U.uniq(st.world.activeFactions).filter((id) => st.factions[id]);
+    st.player.faction = st.player.faction || 'wei';
+    S.updateAmbition(st);
+  };
+
+  S.updateAmbition = function (st) {
+    let level = 0;
+    for (let i = 0; i < BW.AMBITIONS.length; i++) {
+      try {
+        if (BW.AMBITIONS[i].test(st)) level = i;
+      } catch (e) { /* 忽略叙事解锁失败 */ }
+    }
+    if (level > st.player.ambition) {
+      st.player.ambition = level;
+      const a = BW.AMBITIONS[level];
+      S.addLog(st, `【志向】${a.name} —— ${a.desc}`, 'milestone');
+      S.addChronicle(st, `你走到了“${a.name}”这一步。`, 'milestone');
+      U.bus.emit('ambition', { st, level, ambition: a });
+    }
+  };
+
+  S.currentAmbition = function (st) {
+    return BW.AMBITIONS[U.clamp(st.player.ambition, 0, BW.AMBITIONS.length - 1)];
+  };
+  S.nextAmbition = function (st) {
+    return BW.AMBITIONS[U.clamp(st.player.ambition + 1, 0, BW.AMBITIONS.length - 1)];
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 天气、市场                                                         */
+  /* ------------------------------------------------------------------ */
+  S.rollWeatherForCity = function (city, date) {
+    if (!city) return { ...BW.WEATHERS.clear };
+    const climate = BW.CLIMATES[city.climate] || BW.CLIMATES['华北'];
+    const season = U.getSeason(date.month).key;
+    const table = climate[season] || climate.spring;
+    const entries = Object.entries(table).map(([id, weight]) => ({ id, weight }));
+    const chosen = U.weightedPick(entries);
+    const base = BW.WEATHERS[chosen.id] || BW.WEATHERS.clear;
+    return { ...base, id: chosen.id, cityId: city.id };
+  };
+  S.refreshWeather = function (st) {
+    const city = S.currentCity(st);
+    st.weather = S.rollWeatherForCity(city, st.date);
+    return st.weather;
+  };
+  S.floodSeason = function (date) {
+    return date.month >= 4 && date.month <= 9;
+  };
+  S.waterConditions = function (st, city, weather) {
+    const w = weather || st.weather || BW.WEATHERS.clear;
+    if (!city) return { allowed: false, score: 0, reason: '无城可攻。' };
+    if (city.floodRisk <= 0) {
+      return { allowed: false, score: 0, reason: `${city.name}地势高亢，不近大河，无法水攻。` };
+    }
+    const season = S.floodSeason(st.date);
+    const rainBonus = (w.effects && w.effects.floodGain) || 0;
+    let score = city.floodRisk * 18 + (season ? 22 : 0) + rainBonus * 3 + city.population / 40000;
+    score = U.clamp(Math.round(score), 0, 100);
+    const allowed = city.floodRisk >= 2 && (season || w.id === 'storm' || w.id === 'rain') && score >= 45;
+    let reason;
+    if (allowed) {
+      reason = `${city.name}${city.river ? '临' + city.river : '地势低洼'}，${S.isWinter(st) ? '时值寒冬' : '正当水涨'}，水势可用。`;
+    } else if (city.floodRisk < 2) {
+      reason = `${city.name}虽近水，但地势较高、河道深窄，难以形成灌城之势。`;
+    } else if (!season) {
+      reason = `眼下不是汛期，${city.name}的水势不足以灌城。待到夏秋霖雨，再作打算。`;
+    } else {
+      reason = `水势尚弱，需等连日大雨或再筑堰蓄水。`;
+    }
+    return { allowed, score, reason, season };
+  };
+
+  S.market = function (st, city) {
+    if (!city) return {};
+    const region = BW.REGIONS[city.region] || BW.REGIONS['河南'];
+    const result = {};
+    Object.values(BW.GOODS).forEach((good) => {
+      const rng = U.rng(`${city.id}:${st.date.year}:${st.date.month}:${good.id}`);
+      let mod = (region.market && region.market[good.id]) || 1;
+      if (city.tags && city.tags.includes('盐场') && good.id === 'salt') mod *= 0.72;
+      if (city.tags && city.tags.includes('马场') && good.id === 'horse') mod *= 0.75;
+      if (city.tags && city.tags.includes('粮仓') && good.id === 'grain') mod *= 0.82;
+      if (city.tags && city.tags.includes('商路')) mod *= 0.94;
+      const season = U.getSeason(st.date.month).key;
+      if (good.id === 'grain' && (season === 'spring' || season === 'winter')) mod *= 1.12;
+      if (good.id === 'hide' && season === 'winter') mod *= 0.9;
+      const buy = Math.max(1, Math.round(good.base * mod * (0.9 + rng() * 0.24) * 10) / 10);
+      const sell = Math.max(1, Math.round(buy * (0.78 + city.trade / 1000) * 10) / 10);
+      result[good.id] = { buy, sell };
+    });
+    return result;
+  };
+
+  S.grainMarket = function (st, city) {
+    if (!city) return null;
+    const quote = S.market(st, city).grain || { buy: 3, sell: 2.4 };
+    const buyPrice = Math.max(0.1, quote.buy);
+    const sellPrice = Math.max(0.1, quote.sell);
+    const buyMax = Math.max(0, Math.min(
+      Math.floor(st.resources.silver / buyPrice),
+      Math.floor(city.granary)
+    ));
+    const sellMax = Math.max(0, Math.min(
+      Math.floor(st.resources.grain),
+      Math.floor(city.maxGranary - city.granary)
+    ));
+    return {
+      cityId: city.id,
+      cityName: city.name,
+      buyPrice,
+      sellPrice,
+      buyMax,
+      sellMax,
+      cityGrain: Math.round(city.granary),
+      cityCapacity: Math.round(city.maxGranary),
+      personalGrain: Math.round(st.resources.grain * 10) / 10,
+      silver: Math.round(st.resources.silver * 10) / 10,
+      here: st.locationId === city.id,
+    };
+  };
+
+  S.tradeGrain = function (st, cityId, mode = 'buy', qty = 10) {
+    const city = S.getCity(st, cityId);
+    if (!city) return { ok: false, reason: '没有这座城。' };
+    if (st.locationId !== city.id) return { ok: false, reason: '须在此城才能入市。' };
+    if (city.siege) return { ok: false, reason: '围城之中，城门不开，粮市已闭。' };
+    const info = S.grainMarket(st, city);
+    const amount = Math.max(0, Math.floor(Number(qty) || 0));
+    if (!amount) return { ok: false, reason: '交易数量须大于零。' };
+    if (mode === 'buy') {
+      if (!info.buyMax) return { ok: false, reason: '银钱不足，或城中已无可售之粮。' };
+      if (amount > info.buyMax) return { ok: false, reason: `本城最多可买 ${info.buyMax} 石。` };
+      const cost = U.round(amount * info.buyPrice, 1);
+      st.resources.silver = Math.max(0, U.round(st.resources.silver - cost, 1));
+      st.resources.grain = U.round(st.resources.grain + amount, 1);
+      city.granary = Math.max(0, U.round(city.granary - amount, 1));
+      st.stats.moneySpent += cost;
+      st.stats.grainEarned += amount;
+      S.addLog(st, `【粮市】你在${city.name}买粮 ${amount} 石，付银 ${cost} 两（${info.buyPrice} 两/石）。`, 'trade');
+      return { ok: true, mode, amount, cost, info: S.grainMarket(st, city) };
+    }
+    if (mode === 'sell') {
+      if (!info.sellMax) return { ok: false, reason: '城中仓廪已满，或你手上无粮可卖。' };
+      if (amount > info.sellMax) return { ok: false, reason: `本城最多可收 ${info.sellMax} 石。` };
+      const revenue = U.round(amount * info.sellPrice, 1);
+      st.resources.grain = Math.max(0, U.round(st.resources.grain - amount, 1));
+      st.resources.silver = U.round(st.resources.silver + revenue, 1);
+      city.granary = Math.min(city.maxGranary, U.round(city.granary + amount, 1));
+      st.stats.moneyEarned += revenue;
+      S.addLog(st, `【粮市】你在${city.name}卖粮 ${amount} 石，得银 ${revenue} 两（${info.sellPrice} 两/石）。`, 'trade');
+      return { ok: true, mode, amount, revenue, info: S.grainMarket(st, city) };
+    }
+    return { ok: false, reason: '未知的粮市交易。' };
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 军队                                                               */
+  /* ------------------------------------------------------------------ */
+  S.totalTroops = function (st) {
+    if (!st || !st.army) return 0;
+    return Math.round(U.sum(st.army.units, (u) => Math.max(0, u.size || 0)));
+  };
+  S.maxUnits = function (st) {
+    return 3 + Math.floor((st.player.rank || 0) / 2);
+  };
+  S.armyCapacity = function (st) {
+    const rank = S.rankData(st);
+    const bonus = (st.court.liege ? 1.0 : 0.7) + (st.player.faction === 'player' ? 0.35 : 0);
+    return Math.round(rank.troops * bonus);
+  };
+  S.avgLoyalty = function (st) {
+    const units = st.army.units.filter((u) => u.size > 0);
+    if (!units.length) return 0;
+    return Math.round(U.sum(units, (u) => (u.loyalty || 50) * u.size) / S.totalTroops(st));
+  };
+  S.avgUnitMorale = function (st) {
+    const units = st.army.units.filter((u) => u.size > 0);
+    if (!units.length) return 0;
+    return Math.round(U.sum(units, (u) => (u.morale || 50) * u.size) / S.totalTroops(st));
+  };
+  S.avgTraining = function (st) {
+    const units = st.army.units.filter((u) => u.size > 0);
+    if (!units.length) return Math.round(st.army.training || 0);
+    return Math.round(U.sum(units, (u) => (u.training || 40) * u.size) / S.totalTroops(st));
+  };
+  S.armyMorale = function (st) {
+    const units = st.army.units.filter((u) => u.size > 0);
+    if (!units.length) return 0;
+    const loyalty = S.avgLoyalty(st);
+    const unitMorale = S.avgUnitMorale(st);
+    const supply = st.army.supply || 0;
+    const leader = (st.player.charisma + st.player.martial) * 0.05;
+    const victory = Math.min(10, st.army.victories * 2);
+    const penalty = (st.army.arrears || 0) * 4 + (st.army.supply < 30 ? 8 : 0);
+    return U.clamp(Math.round(loyalty * 0.34 + unitMorale * 0.34 + supply * 0.18 + leader + victory - penalty), 0, 100);
+  };
+  S.moraleBreakdown = function (st) {
+    return {
+      morale: S.armyMorale(st),
+      loyalty: S.avgLoyalty(st),
+      unitMorale: S.avgUnitMorale(st),
+      supply: st.army.supply,
+      training: S.avgTraining(st),
+      arrears: st.army.arrears,
+      victories: st.army.victories,
+    };
+  };
+  S.unitDisplayName = function (type, city) {
+    const base = city ? city.name.replace(/(镇|城|郡|州|县|关)$/, '') : '边镇';
+    if (type === '骑') return `${base}铁骑`;
+    if (type === '步') return `${base}子弟`;
+    if (type === '弓') return `${base}弩手`;
+    return `${base}攻城卒`;
+  };
+  S.makeUnit = function (st, opts = {}) {
+    const type = BW.UNIT_TYPES[opts.type] ? opts.type : '步';
+    const t = BW.UNIT_TYPES[type];
+    const city = opts.cityId ? S.getCity(st, opts.cityId) : S.currentCity(st);
+    const training = U.clamp(
+      opts.training != null ? opts.training : Math.round((city ? city.training : 40) * 0.7 + (st.army.training || 18) * 0.3),
+      0,
+      100
+    );
+    const size = Math.max(1, Math.round(opts.size || 20));
+    const base = t.base;
+    const atk = Math.round(base.atk + training * 0.16 + (city ? city.garrison / 1400 : 0) + U.rand(-1.5, 1.5));
+    const def = Math.round(base.def + training * 0.13 + (city ? city.wall / 25 : 0) + U.rand(-1.5, 1.5));
+    const speed = Math.round(base.speed + (type === '骑' ? 3 : type === '弓' ? 1 : 0) + U.rand(0, 2));
+    const maxSize = type === '骑' ? 520 : type === '步' ? 760 : type === '弓' ? 560 : 320;
+    const loyalty = U.clamp(
+      Math.round(opts.loyalty != null ? opts.loyalty : 45 + st.player.charisma * 0.25 + (opts.captive ? -18 : 0)),
+      10,
+      100
+    );
+    const morale = U.clamp(
+      Math.round(opts.morale != null ? opts.morale : (city ? city.morale : 50) * 0.7 + 20 + (opts.captive ? -12 : 0)),
+      5,
+      100
+    );
+    const typeArmor = type === '骑' ? 7 : type === '步' ? 4 : type === '弓' ? 2 : 5;
+    const armor = U.clamp(
+      Math.round(opts.armor != null
+        ? opts.armor
+        : 20 + typeArmor + (city ? city.wall * 0.11 : 0) + training * 0.1
+          + (st.player.rank || 0) * 1.5 + (opts.captive ? -10 : 0)),
+      0,
+      95
+    );
+    return {
+      id: opts.id || 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name: opts.name || S.unitDisplayName(type, city),
+      type,
+      size,
+      maxSize: opts.maxSize || maxSize,
+      atk: U.clamp(atk, 5, 95),
+      def: U.clamp(def, 3, 95),
+      armor,
+      speed: U.clamp(speed, 2, 40),
+      loyalty,
+      morale,
+      training,
+      exp: 0,
+      captive: !!opts.captive,
+      originCity: city ? city.id : null,
+      traits: opts.traits || [],
+      wage: 0,
+    };
+  };
+  S.addUnit = function (st, opts = {}) {
+    const units = st.army.units;
+    if (units.length >= S.maxUnits(st)) return { ok: false, reason: '部曲已满，须先整编或遣散。' };
+    const available = S.armyCapacity(st) - S.allTroops(st);
+    if (available <= 0) return { ok: false, reason: '官身所限，已无法再统更多兵马。' };
+    const size = Math.min(opts.size || 20, available);
+    if (size <= 0) return { ok: false, reason: '兵力已至上限。' };
+    const unit = S.makeUnit(st, { ...opts, size });
+    st.army.units.push(unit);
+    S.addLog(st, `【军府】${unit.name}成军，共 ${U.fmtInt(unit.size)} 人。`, 'army');
+    S.updateAmbition(st);
+    return { ok: true, unit };
+  };
+  S.armorUpgradeCost = function (unit) {
+    if (!unit) return 0;
+    return Math.max(10, Math.round(14 + (unit.armor || 0) * 0.55));
+  };
+
+  S.isWeiBloc = function (st, factionId) {
+    if (!factionId) return false;
+    if (factionId === 'wei') return true;
+    const faction = st.factions?.[factionId];
+    return !!(faction && (faction.culture === 'wei' || factionId.startsWith('league_')));
+  };
+
+  S.puppetActive = function (st) {
+    return !!(st.world?.puppetEmperor?.active && !st.world.puppetEmperor.broken);
+  };
+
+  S.canInstallPuppet = function (st) {
+    const reasons = [];
+    if (st.player.faction !== 'player') reasons.push('须先据城自立');
+    if (st.player.empire) reasons.push('你已称帝，无须再立傀儡');
+    if (S.puppetActive(st)) reasons.push('你已奉傀儡皇帝');
+    const luoyang = S.getCity(st, 'luoyang');
+    if (!luoyang || (luoyang.faction !== 'player' && luoyang.governor !== 'player')) reasons.push('须先占据洛阳');
+    return { ok: reasons.length === 0, reasons };
+  };
+
+  S.installPuppet = function (st, puppetName) {
+    const check = S.canInstallPuppet(st);
+    if (!check.ok) return { ok: false, reason: check.reasons.join('；') };
+    const name = S.normalizeDynastyName(puppetName, '元氏宗室');
+    st.world.puppetEmperor = {
+      active: true,
+      broken: false,
+      name,
+      installedDay: S.dayIndex(st),
+      edicts: 0,
+      lastEdictDay: -999,
+    };
+    st.world.wars = (st.world.wars || []).filter((w) => {
+      const playerVsWei = (w[0] === 'player' && S.isWeiBloc(st, w[1]))
+        || (w[1] === 'player' && S.isWeiBloc(st, w[0]));
+      return !playerVsWei;
+    });
+    S.addLog(st, `【奉迎】你在洛阳奉${name}为帝，以天子名义号令北魏旧臣。`, 'major');
+    S.addChronicle(st, `${st.player.name}奉${name}为傀儡皇帝，据洛阳。`, 'puppet');
+    S.addWorldLog(st, `【奉迎】${st.player.name}在洛阳奉${name}为帝，北魏旧臣暂息兵戈。`);
+    S.updateAmbition(st);
+    return { ok: true, name };
+  };
+
+  S.canIssueEdict = function (st, cityId) {
+    const reasons = [];
+    if (!S.puppetActive(st)) reasons.push('尚未奉傀儡皇帝');
+    const city = S.getCity(st, cityId);
+    if (!city) reasons.push('没有这座城');
+    else {
+      if (!S.isWeiBloc(st, city.faction)) reasons.push('此城不奉北魏正朔');
+      if (city.faction === 'player' || city.governor === 'player') reasons.push('此城已在你治下');
+      if (!st.knownCities.includes(city.id)) reasons.push('尚未探明此城');
+    }
+    if ((st.world.puppetEmperor?.edicts || 0) > 0
+      && S.dayIndex(st) - (st.world.puppetEmperor.lastEdictDay ?? -999) < 20) {
+      reasons.push('圣旨须隔二十日再下');
+    }
+    if (st.resources.silver < 40) reasons.push('需银 40 两');
+    return { ok: reasons.length === 0, reasons, city };
+  };
+
+  S.edictChance = function (st, city) {
+    if (!city) return 0;
+    return U.clamp(Math.round(
+      30 + (city.support || 0) * 0.42 + (city.gentryRelation || 0) * 0.28
+      + (st.player.fame || 0) * 0.18 - (city.wall || 0) * 0.12
+      + (S.puppetActive(st) ? 8 : 0)
+    ), 8, 94);
+  };
+
+  S.ensureAntiPuppetFaction = function (st, city) {
+    let faction = st.factions.anti_puppet;
+    if (!faction) {
+      faction = {
+        id: 'anti_puppet', name: '讨逆军', short: '讨', seal: '讨',
+        color: '#b84c3c', deep: '#6d2d24', capital: city.id,
+        ruler: '讨逆诸将', liege: '讨逆诸将', court: '讨逆军大营',
+        desc: '不愿奉傀儡皇帝的北魏旧将，拥兵讨伐挟天子者。',
+        starter: '讨逆军', join: { rank: 2, troops: 420, silver: 40, grain: 35, unitType: '步', title: '讨逆司马', minFame: 10 },
+        hidden: false, active: true, culture: 'rebel',
+      };
+      st.factions.anti_puppet = faction;
+      if (!st.world.activeFactions.includes('anti_puppet')) st.world.activeFactions.push('anti_puppet');
+    }
+    if (faction.capital && !S.getCity(st, faction.capital)) faction.capital = city.id;
+    return faction;
+  };
+
+  S.issueEdict = function (st, cityId) {
+    const check = S.canIssueEdict(st, cityId);
+    if (!check.ok) return { ok: false, reason: check.reasons.join('；') };
+    const city = check.city;
+    const chance = S.edictChance(st, city);
+    st.resources.silver -= 40;
+    st.stats.moneySpent += 40;
+    st.world.puppetEmperor.edicts = (st.world.puppetEmperor.edicts || 0) + 1;
+    st.world.puppetEmperor.lastEdictDay = S.dayIndex(st);
+    const success = U.chance(chance);
+    let rebel = null;
+    if (success) {
+      S.setCityFaction(st, city.id, 'player');
+      city.governor = 'player';
+      city.support = U.clamp(city.support + 4, 0, 100);
+      city.morale = U.clamp(city.morale + 3, 0, 100);
+      S.addLog(st, `【圣旨】${city.name}奉诏归顺，开城迎入王师。`, 'major');
+      S.addChronicle(st, `${city.name}奉傀儡天子诏归顺。`, 'edict');
+      S.addWorldLog(st, `【圣旨】${city.name}奉诏归顺${st.player.name}。`);
+    } else {
+      city.support = U.clamp(city.support - 4, 0, 100);
+      city.morale = U.clamp(city.morale + 5, 0, 100);
+      S.addLog(st, `【圣旨】${city.name}守将斥诏书为伪，闭门拒命。`, 'danger');
+      S.addWorldLog(st, `【抗旨】${city.name}拒奉${st.world.puppetEmperor.name}诏书。`);
+    }
+    // 挟天子以令诸侯，也会逼反不愿奉诏的旧将。
+    const rebelPool = st.cities.filter((c) => c.id !== city.id
+      && S.isWeiBloc(st, c.faction)
+      && c.faction !== 'player'
+      && c.governor !== 'player');
+    if (rebelPool.length) {
+      rebel = U.weightedPick(rebelPool, (c) => (c.support < 45 ? 2.2 : 1));
+      const faction = S.ensureAntiPuppetFaction(st, rebel);
+      S.setCityFaction(st, rebel.id, faction.id);
+      rebel.garrison = Math.max(600, Math.round(rebel.garrison * 0.9 + 250));
+      rebel.morale = U.clamp(rebel.morale + 5, 0, 100);
+      S.declareWar(st, faction.id, 'player', `${faction.name}以讨伐挟天子者为名，与${st.player.name}开战。`);
+      S.addLog(st, `【逼反】${rebel.name}守将拒奉伪诏，拥兵自立为讨逆军。`, 'danger');
+      S.addWorldLog(st, `【讨逆】${rebel.name}举兵讨伐${st.player.name}，北方旧将观望。`);
+    }
+    return { ok: true, success, chance, city, rebel };
+  };
+
+  S.armorAttackMultiplier = function (armor) {
+    return 1 + U.clamp(armor || 0, 0, 100) / 280;
+  };
+
+  S.armorDefenseMultiplier = function (armor) {
+    return 1 + U.clamp(armor || 0, 0, 100) / 220;
+  };
+
+  S.upgradeUnitArmor = function (st, unitId) {
+    const unit = st.army.units.find((u) => u.id === unitId);
+    if (!unit) return { ok: false, reason: '军中无此部曲。' };
+    if ((unit.armor || 0) >= 95) return { ok: false, reason: '此部甲胄已至极限。' };
+    const cost = S.armorUpgradeCost(unit);
+    if (st.resources.silver < cost) return { ok: false, reason: `打造甲胄需银 ${cost} 两。` };
+    st.resources.silver -= cost;
+    st.stats.moneySpent += cost;
+    const before = unit.armor || 0;
+    unit.armor = U.clamp(before + 5, 0, 95);
+    S.addLog(st, `【甲胄】${unit.name}披甲率 ${before}% → ${unit.armor}%，耗银 ${cost} 两。`, 'army');
+    return { ok: true, unit, cost, before, after: unit.armor, gain: unit.armor - before };
+  };
+
+  S.armyArmor = function (st) {
+    const units = (st.army?.units || []).filter((u) => u.size > 0);
+    const total = units.reduce((n, u) => n + u.size, 0);
+    if (!total) return 0;
+    return Math.round(units.reduce((n, u) => n + (u.armor || 0) * u.size, 0) / total);
+  };
+
+  S.removeUnit = function (st, unitId) {
+    st.army.units = st.army.units.filter((u) => u.id !== unitId);
+  };
+  S.adjustUnitLoyalty = function (st, delta, opts = {}) {
+    let total = 0;
+    st.army.units.forEach((u) => {
+      if (opts.unitId && u.id !== opts.unitId) return;
+      const before = u.loyalty;
+      u.loyalty = U.clamp(u.loyalty + delta, 0, 100);
+      total += u.loyalty - before;
+    });
+    return total;
+  };
+  S.adjustUnitMorale = function (st, delta) {
+    st.army.units.forEach((u) => {
+      u.morale = U.clamp((u.morale || 50) + delta, 0, 100);
+    });
+  };
+  S.payBonus = function (st, amount) {
+    if (st.resources.silver < amount) return { ok: false, reason: '银钱不足。' };
+    if (!st.army.units.length) return { ok: false, reason: '你没有可赏的部曲。' };
+    st.resources.silver -= amount;
+    st.stats.moneySpent += amount;
+    const gain = U.clamp(Math.round(4 + amount / Math.max(30, S.totalTroops(st) / 8)), 3, 18);
+    S.adjustUnitLoyalty(st, gain);
+    st.army.arrears = Math.max(0, st.army.arrears - 1);
+    st.army.lastPayDay = S.dayIndex(st);
+    S.addLog(st, `【犒赏】你在营中散发 ${amount} 两银，部曲忠心 +${gain}。`, 'army');
+    return { ok: true, gain };
+  };
+  S.desertionCheck = function (st) {
+    const reports = [];
+    st.army.units.forEach((u) => {
+      if (u.size <= 0) return;
+      if (u.loyalty < 24 && U.chance((24 - u.loyalty) * 1.2)) {
+        const lost = Math.max(1, Math.round(u.size * U.rand(0.08, 0.22)));
+        u.size -= lost;
+        u.morale = U.clamp(u.morale - 8, 0, 100);
+        reports.push(`${u.name}有 ${lost} 人趁夜逃散。`);
+      } else if (u.loyalty < 12 && U.chance(30)) {
+        const lost = u.size;
+        u.size = 0;
+        reports.push(`${u.name}哗变散去，部曲不再听命。`);
+      }
+    });
+    st.army.units = st.army.units.filter((u) => u.size > 0);
+    reports.forEach((r) => S.addLog(st, `【军变】${r}`, 'danger'));
+    return reports;
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 势力、领地                                                         */
+  /* ------------------------------------------------------------------ */
+  S.isAtWar = function (st, a, b) {
+    if (!a || !b) return false;
+    if (a === b) return false;
+    if (S.puppetActive(st)) {
+      const playerVsWei = (a === 'player' && S.isWeiBloc(st, b))
+        || (b === 'player' && S.isWeiBloc(st, a));
+      if (playerVsWei) return false;
+    }
+    return st.world.wars.some((w) => (w[0] === a && w[1] === b) || (w[1] === a && w[0] === b));
+  };
+  S.declareWar = function (st, a, b, reason = '') {
+    if (!a || !b || a === b) return false;
+    const playerVsWei = (a === 'player' && S.isWeiBloc(st, b))
+      || (b === 'player' && S.isWeiBloc(st, a));
+    if (S.puppetActive(st) && playerVsWei) {
+      st.world.puppetEmperor.active = false;
+      st.world.puppetEmperor.broken = true;
+      S.addWorldLog(st, '【奉迎破裂】你向北魏旧臣动兵，傀儡天子的诏书再也压不住刀兵。');
+      S.addLog(st, '【破裂】你向奉傀儡皇帝的北魏势力动兵，奉迎之局就此破裂。', 'danger');
+    }
+    if (S.isAtWar(st, a, b)) return false;
+    st.world.wars.push([a, b]);
+    const fa = S.faction(st, a);
+    const fb = S.faction(st, b);
+    const text = reason || `${fa ? fa.name : a}与${fb ? fb.name : b}交兵。`;
+    S.addWorldLog(st, `【战端】${text}`);
+    U.bus.emit('war', { st, a, b });
+    return true;
+  };
+  S.checkCapitalFall = function (st, city, oldFaction, newFaction) {
+    if (!city || !newFaction || oldFaction === newFaction) return [];
+    const original = st.world.capitalOriginal?.[city.id];
+    if (!original || newFaction === original || st.world.capitalFall?.[city.id]) return [];
+    st.world.capitalFall = st.world.capitalFall || {};
+    st.world.capitalFall[city.id] = { day: S.dayIndex(st), oldFaction, newFaction };
+    const templates = BW.LEAGUE_TEMPLATES?.[city.id] || [];
+    const created = [];
+    const createdIds = [];
+    templates.forEach((tpl) => {
+      if (st.factions[tpl.id]?.active) return;
+      const pool = st.cities.filter((c) => tpl.regions.includes(c.region)
+        && c.id !== city.id
+        && c.faction !== newFaction
+        && c.faction !== 'player'
+        && c.governor !== 'player');
+      if (!pool.length) return;
+      const cap = pool.find((c) => c.id === tpl.capital) || pool[0];
+      const faction = U.deepClone(tpl);
+      faction.active = true;
+      faction.hidden = false;
+      faction.capital = cap.id;
+      faction.ruler = tpl.leader;
+      faction.liege = tpl.leader;
+      faction.league = true;
+      faction.culture = 'wei';
+      faction.goal = { type: 'restore', target: newFaction, capitalId: city.id };
+      st.factions[faction.id] = faction;
+      if (!st.world.activeFactions.includes(faction.id)) st.world.activeFactions.push(faction.id);
+      const chosen = [cap];
+      pool.forEach((c) => {
+        if (chosen.length >= 3) return;
+        if (chosen.some((x) => x.id === c.id)) return;
+        chosen.push(c);
+      });
+      chosen.forEach((c) => {
+        S.setCityFaction(st, c.id, faction.id);
+        c.garrison = Math.max(c.garrison, 600 + (c.population || 0) * 0.02);
+        c.support = U.clamp(c.support - 2, 0, 100);
+      });
+      S.declareWar(st, faction.id, newFaction, `${faction.name}以复${city.name}为名，与${S.faction(st, newFaction)?.name || newFaction}开战。`);
+      st.world.coalitions.push({
+        factionId: faction.id,
+        targetFaction: newFaction,
+        capitalId: city.id,
+        createdDay: S.dayIndex(st),
+      });
+      created.push(faction);
+      createdIds.push(faction.name);
+      S.addChronicle(st, `${faction.name}据${cap.name}自立，首要之务是逐出占据${city.name}的势力。`, 'major');
+    });
+    if (created.length) {
+      // 一部分城池在恐慌中直接投靠占据都城的强权（只限受波及区域）。
+      const affectedRegions = U.uniq([...(templates.flatMap((t) => t.regions || [])), city.region]);
+      const defectPool = st.cities.filter((c) => c.faction !== newFaction
+        && c.faction !== 'player'
+        && c.governor !== 'player'
+        && c.id !== city.id
+        && !['luoyang', 'jiankang'].includes(c.id)
+        && affectedRegions.includes(c.region)
+        && !created.some((f) => c.faction === f.id));
+      if (defectPool.length && U.chance(68)) {
+        const defector = U.weightedPick(defectPool, (c) => (c.support < 42 ? 2.4 : 1));
+        S.setCityFaction(st, defector.id, newFaction);
+        defector.support = U.clamp(defector.support - 5, 0, 100);
+        S.addWorldLog(st, `【传檄】${defector.name}开城归附${S.faction(st, newFaction)?.name || newFaction}，地方豪族争相献册。`);
+      }
+      S.addWorldLog(st, `【鼎沸】${city.name}陷落。${createdIds.join('、')}等地方军团抱团自立，共讨占据旧都的${S.faction(st, newFaction)?.name || newFaction}。`);
+      S.addLog(st, `【天下】${city.name}失守后，${createdIds.join('、')}在各地自立，天下进入诸侯割据之势。`, 'major');
+    }
+    return created;
+  };
+
+  S.makePeace = function (st, a, b) {
+    st.world.wars = st.world.wars.filter((w) => !((w[0] === a && w[1] === b) || (w[1] === a && w[0] === b)));
+    S.addWorldLog(st, `【和议】${S.faction(st, a)?.name || a}与${S.faction(st, b)?.name || b}暂息兵戈。`);
+  };
+  S.factionCities = function (st, factionId) {
+    return st.cities.filter((c) => c.faction === factionId);
+  };
+  S.factionStats = function (st, factionId) {
+    const cities = S.factionCities(st, factionId);
+    const pop = U.sum(cities, (c) => c.population);
+    const troops = U.sum(cities, (c) => c.garrison);
+    const grain = U.sum(cities, (c) => c.granary);
+    let power = U.sum(cities, (c) => c.garrison * 1 + c.population * 0.03 + c.granary * 0.01 + c.wall * 5);
+    if (factionId === st.player.faction) power += S.totalTroops(st) * 1.5;
+    return {
+      cities: cities.length,
+      population: Math.round(pop),
+      troops: Math.round(troops + (factionId === st.player.faction ? S.totalTroops(st) : 0)),
+      grain: Math.round(grain),
+      power: Math.round(power),
+      faction: S.faction(st, factionId),
+    };
+  };
+  S.factionPower = function (st, factionId) {
+    return S.factionStats(st, factionId).power;
+  };
+  S.playerFactionStats = function (st) {
+    return S.factionStats(st, st.player.faction);
+  };
+  S.factionRanking = function (st) {
+    return st.world.activeFactions
+      .filter((id) => id !== 'player' || st.player.faction === 'player')
+      .map((id) => ({ id, ...S.factionStats(st, id) }))
+      .sort((a, b) => b.power - a.power);
+  };
+  S.territories = function (st) {
+    return st.cities.filter((c) => c.faction === 'player' || c.governor === 'player');
+  };
+  S.territoryStats = function (st) {
+    const cities = S.territories(st);
+    return {
+      cities: cities.length,
+      population: Math.round(U.sum(cities, (c) => c.population)),
+      households: Math.round(U.sum(cities, (c) => c.households)),
+      ablebodied: Math.round(U.sum(cities, (c) => c.ablebodied)),
+      gentry: Math.round(U.sum(cities, (c) => c.gentry)),
+      clans: U.uniq(cities.flatMap((c) => c.gentryClans || [])).slice(0, 14),
+      grainOutput: Math.round(U.sum(cities, (c) => c.grainOutput)),
+      granary: Math.round(U.sum(cities, (c) => c.granary)),
+      garrison: Math.round(U.sum(cities, (c) => c.garrison)),
+      support: Math.round(U.avg(cities, (c) => c.support)),
+      cityList: cities,
+    };
+  };
+  S.setCityFaction = function (st, cityId, factionId) {
+    const city = S.getCity(st, cityId);
+    if (!city) return false;
+    const old = city.faction;
+    city.faction = factionId;
+    S.activateFaction(st, factionId);
+    if (factionId === 'player') {
+      city.governor = 'player';
+    } else if (old === 'player' || (city.governor === 'player' && factionId !== 'player')) {
+      city.governor = null;
+    }
+    S.addChronicle(st, `${city.name}易帜，归${S.faction(st, factionId)?.name || factionId}。`, 'map');
+    U.bus.emit('cityChanged', { st, city, oldFaction: old });
+    S.checkCapitalFall(st, city, old, factionId);
+    return true;
+  };
+  S.activateFaction = function (st, factionId) {
+    const f = S.faction(st, factionId);
+    if (!f) return;
+    f.active = true;
+    f.hidden = false;
+    if (!st.world.activeFactions.includes(factionId)) st.world.activeFactions.push(factionId);
+    if (f.capital) {
+      const city = S.getCity(st, f.capital);
+      if (city && !st.knownCities.includes(city.id)) {
+        S.revealCities(st, [city.id], { silent: true });
+      }
+    }
+  };
+  S.revealCities = function (st, ids, opts = {}) {
+    const newly = [];
+    (ids || []).forEach((id) => {
+      if (!id || !st.cityIndex[id]) return;
+      if (!st.knownCities.includes(id)) {
+        st.knownCities.push(id);
+        newly.push(id);
+      }
+    });
+    if (newly.length) {
+      newly.forEach((id) => {
+        const city = S.getCity(st, id);
+        if (city) {
+          S.addLog(st, `【舆图】${city.name}出现在你的舆图上。`, 'map');
+        }
+      });
+      if (!opts.silent) {
+        st.story.focusCities = U.uniq([...(st.story.focusCities || []), ...newly]);
+        U.bus.emit('mapReveal', { st, cities: newly });
+      }
+    }
+    return newly;
+  };
+  S.revealRegion = function (st, region) {
+    const ids = st.cities.filter((c) => c.region === region).map((c) => c.id);
+    return S.revealCities(st, ids);
+  };
+
+  S.canRecruitAt = function (st, city) {
+    if (!city) return { ok: false, reason: '不在此城。' };
+    if (city.siege) return { ok: false, reason: '此城正在交战。' };
+    if (city.faction !== st.player.faction && city.faction !== 'player' && city.governor !== 'player') {
+      return { ok: false, reason: '此地不归你所属，不能公然募兵。' };
+    }
+    if (S.allTroops(st) >= S.armyCapacity(st)) return { ok: false, reason: '官身所限，兵力已满。' };
+    if (city.ablebodied < 200) return { ok: false, reason: '城中青壮不足。' };
+    return { ok: true };
+  };
+
+  S.recruit = function (st, count = 40, type = null, cityArg = null) {
+    const city = cityArg || S.currentCity(st);
+    const check = S.canRecruitAt(st, city);
+    if (!check.ok) return check;
+    const unitType = type || (city.terrain === '草原' || city.region === '朔漠' || city.region === '河套' ? '骑' : city.floodRisk >= 2 ? '弓' : '步');
+    const costMul = city.region === '朔漠' ? 1.1 : 1;
+    const countActual = Math.max(1, Math.round(count));
+    const existing = st.army.units.find((u) => u.type === unitType && u.originCity === city.id && u.size < u.maxSize * 0.9);
+    if (!existing && st.army.units.length >= S.maxUnits(st)) {
+      return { ok: false, reason: `部曲已满（${S.maxUnits(st)} 部）。先整编或遣散一支，再募新兵。` };
+    }
+    const capacity = S.armyCapacity(st) - S.allTroops(st);
+    const size = Math.min(countActual, capacity, existing ? Math.max(0, existing.maxSize - existing.size) : countActual);
+    if (size <= 0) return { ok: false, reason: '官身所限，已不能再增一兵。' };
+    const silverCost = Math.round(size * 0.9 * costMul * (1 - (BW.TOWNS[st.player.townId]?.mods?.recruitDiscount || 0)));
+    const grainCost = Math.round(size * 0.25);
+    if (st.resources.silver < silverCost) return { ok: false, reason: `募兵需 ${silverCost} 两银，你还差一些。` };
+    if (st.resources.grain < grainCost) return { ok: false, reason: `募兵需 ${grainCost} 石粮。` };
+    let result;
+    if (existing) {
+      existing.size = Math.min(existing.maxSize, existing.size + size);
+      result = { ok: true, unit: existing, merged: true, size, silverCost, grainCost };
+    } else {
+      const r = S.addUnit(st, { type: unitType, size, cityId: city.id });
+      if (!r.ok) return r;
+      result = { ok: true, unit: r.unit, size, silverCost, grainCost };
+    }
+    st.resources.silver -= silverCost;
+    st.resources.grain -= grainCost;
+    st.stats.moneySpent += silverCost;
+    city.ablebodied = Math.max(0, city.ablebodied - Math.round(size * 1.1));
+    city.support = U.clamp(city.support - 1, 0, 100);
+    st.army.supply = U.clamp(st.army.supply + 4, 0, 100);
+    S.addLog(st, `【募兵】你在${city.name}募得 ${size} 名${BW.UNIT_TYPES[unitType].name}，耗银 ${silverCost} 两、粮 ${grainCost} 石。`, 'army');
+    S.addChronicle(st, `在${city.name}募兵 ${size} 人。`, 'army');
+    S.updateAmbition(st);
+    return result;
+  };
+
+  S.trainArmy = function (st, opts = {}) {
+    if (!st.army.units.length) return { ok: false, reason: '你尚无部曲可练。' };
+    const days = opts.days || 6;
+    const silver = opts.silver != null ? opts.silver : 12;
+    if (st.resources.silver < silver) return { ok: false, reason: '银钱不足，无法犒赏操练的军士。' };
+    st.resources.silver -= silver;
+    st.stats.moneySpent += silver;
+    const gain = U.clamp(Math.round(3 + st.player.martial * 0.05 + (st.player.trait === '陷阵' ? 1 : 0)), 2, 9);
+    st.army.units.forEach((u) => {
+      u.training = U.clamp(u.training + gain, 0, 100);
+      u.exp = U.clamp((u.exp || 0) + gain, 0, 100);
+      u.morale = U.clamp(u.morale + 2, 0, 100);
+      u.atk = U.clamp(u.atk + (gain > 5 ? 1 : 0), 5, 95);
+      u.def = U.clamp(u.def + (gain > 6 ? 1 : 0), 3, 95);
+    });
+    st.army.training = U.clamp((st.army.training || 0) + gain, 0, 100);
+    st.army.lastDrillDay = S.dayIndex(st);
+    st.player.martial = U.clamp(st.player.martial + (U.chance(28) ? 1 : 0), 0, 100);
+    S.addLog(st, `【操练】${days}日军演，部曲训练 +${gain}。`, 'army');
+    return { ok: true, gain, days, silver };
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 行军与路程                                                         */
+  /* ------------------------------------------------------------------ */
+  S.findPath = function (st, fromId, toId, opts = {}) {
+    if (fromId === toId) return { path: [fromId], days: 0, km: 0, risk: 0 };
+    if (!fromId || !toId) return null;
+    const allowed = new Set(opts.allowUnknown ? st.cities.map((c) => c.id) : st.knownCities);
+    if (!allowed.has(fromId) || !allowed.has(toId)) return null;
+    const speedArmy = opts.armySpeed || 34;
+    const troopFactor = 1 + S.totalTroops(st) / 9000;
+    const dist = {};
+    const prev = {};
+    const visited = new Set();
+    const queue = [{ id: fromId, cost: 0 }];
+    dist[fromId] = 0;
+    while (queue.length) {
+      queue.sort((a, b) => a.cost - b.cost);
+      const cur = queue.shift();
+      if (visited.has(cur.id)) continue;
+      visited.add(cur.id);
+      if (cur.id === toId) break;
+      const city = st.cityIndex[cur.id];
+      const neighbours = BW.ROAD_ADJ[cur.id] || [];
+      neighbours.forEach((edge) => {
+        if (!allowed.has(edge.to)) return;
+        const nextCity = st.cityIndex[edge.to];
+        if (!nextCity) return;
+        const km = U.distanceKm(city.lon, city.lat, nextCity.lon, nextCity.lat);
+        const road = BW.ROAD_TYPES[edge.type] || BW.ROAD_TYPES['驿道'];
+        let routeFactor = 1;
+        if (S.isWinter(st)) routeFactor += road.speed < 0.7 ? 0.25 : 0.08;
+        const days = Math.max(1, Math.round((km / (speedArmy * road.speed)) * troopFactor * routeFactor));
+        const cost = cur.cost + days;
+        if (dist[edge.to] == null || cost < dist[edge.to]) {
+          dist[edge.to] = cost;
+          prev[edge.to] = cur.id;
+          queue.push({ id: edge.to, cost });
+        }
+      });
+    }
+    if (dist[toId] == null) return null;
+    const path = [];
+    let cursor = toId;
+    while (cursor) {
+      path.unshift(cursor);
+      if (cursor === fromId) break;
+      cursor = prev[cursor];
+    }
+    let km = 0;
+    for (let i = 1; i < path.length; i++) {
+      const a = st.cityIndex[path[i - 1]];
+      const b = st.cityIndex[path[i]];
+      km += U.distanceKm(a.lon, a.lat, b.lon, b.lat);
+    }
+    const risk = S.routeRisk(st, path);
+    return { path, days: dist[toId], km: Math.round(km), risk };
+  };
+  S.routeRisk = function (st, path) {
+    if (!path || path.length < 2) return 0;
+    let risk = 4;
+    const playerFaction = st.player.faction;
+    for (let i = 1; i < path.length; i++) {
+      const city = st.cityIndex[path[i]];
+      if (!city) continue;
+      if (city.faction !== playerFaction) {
+        if (S.isAtWar(st, playerFaction, city.faction)) risk += 24;
+        else risk += 6;
+      }
+      if (city.siege) risk += 12;
+    }
+    if (st.world.tension > 50) risk += 10;
+    if (st.world.rebellionTriggered) risk += 8;
+    return U.clamp(Math.round(risk), 0, 95);
+  };
+  S.travelCost = function (st, pathInfo) {
+    const troops = S.totalTroops(st);
+    const grainPerDay = Math.max(1, Math.ceil(troops * 0.04 + 1));
+    return { grain: pathInfo.days * grainPerDay, silver: 0, days: pathInfo.days };
+  };
+  S.travelTo = function (st, cityId, opts = {}) {
+    const city = S.getCity(st, cityId);
+    if (!city) return { ok: false, reason: '未知城池。' };
+    if (!st.knownCities.includes(cityId)) return { ok: false, reason: '你尚未探明此地。' };
+    const pathInfo = S.findPath(st, st.locationId, cityId);
+    if (!pathInfo) return { ok: false, reason: '没有一条可走的驿道。' };
+    const cost = S.travelCost(st, pathInfo);
+    if (st.resources.grain < cost.grain) return { ok: false, reason: `路上至少需 ${cost.grain} 石粮。` };
+    if (st.player.health <= 8 && S.totalTroops(st) === 0) return { ok: false, reason: '你已虚弱不堪，走不了远路。' };
+    st.resources.grain -= cost.grain;
+    const fromId = st.locationId;
+    st.previousLocationId = fromId;
+    st.locationId = cityId;
+    st.player.health = U.clamp(st.player.health - (pathInfo.days > 20 ? 2 : 1), 0, st.player.healthMax);
+    st.army.units.forEach((u) => {
+      u.morale = U.clamp(u.morale - (pathInfo.days > 18 ? 4 : 2), 0, 100);
+    });
+    S.refreshWeather(st);
+    // 沿途已知城池自然进入舆图
+    const revealed = S.revealCities(st, [cityId, ...(BW.ROAD_ADJ[cityId] || []).map((x) => x.to)], { silent: true });
+    const advance = S.advanceDays(st, pathInfo.days, { travel: true });
+    S.addLog(st, `【行旅】自${st.cityIndex[fromId].name}启程，${pathInfo.days}日后抵达${city.name}。耗粮 ${cost.grain} 石。`, 'travel');
+    S.addChronicle(st, `你从${st.cityIndex[fromId].name}行至${city.name}。`, 'travel');
+    S.refreshWeather(st);
+    U.bus.emit('mapMarch', { st, fromId, toId: cityId, days: pathInfo.days });
+    U.bus.emit('travel', { st, fromId, toId: cityId, pathInfo, cost });
+    return { ok: true, pathInfo, cost, advance, city, fromId };
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 时间推进                                                           */
+  /* ------------------------------------------------------------------ */
+  S.addOneDay = function (st) {
+    st.date.day += 1;
+    st.stats.daysPlayed += 1;
+    if (st.date.day > 30) {
+      st.date.day = 1;
+      st.date.month += 1;
+      if (st.date.month > 12) {
+        st.date.month = 1;
+        st.date.year += 1;
+        S.addChronicle(st, `改元${S.eraYear(st.date.year)}。`, 'era');
+      }
+      return true;
+    }
+    return false;
+  };
+
+  S.advanceDays = function (st, days, opts = {}) {
+    const reports = [];
+    let monthChanged = false;
+    days = Math.max(0, Math.round(days));
+    for (let i = 0; i < days; i++) {
+      const wrapped = S.addOneDay(st);
+      if (wrapped) {
+        monthChanged = true;
+        const monthReport = S.monthTick(st, opts);
+        reports.push(...monthReport);
+      }
+    }
+    st.world.turn += days;
+    reports.push(...S.advanceDetachments(st, days));
+    S.checkTimers(st);
+    if (monthChanged) {
+      S.refreshWeather(st);
+      st.player.health = U.clamp(st.player.health + 1, 0, st.player.healthMax);
+    }
+    return { days, monthChanged, reports };
+  };
+
+  S.monthTick = function (st, opts = {}) {
+    const reports = [];
+    st.stats.monthsPlayed += 1;
+    const troops = S.totalTroops(st) + S.detachmentTroops(st);
+    const salary = st.court.liege ? (S.rankData(st).salary || 0) + 6 : 0;
+    const liegeGrain = st.court.liege ? 36 + (st.player.rank || 0) * 8 : 0;
+    const territories = S.territories(st);
+    const tax = Math.round(U.sum(territories, (c) => (c.population / 1000) * (c.support / 100) * 0.55));
+    const levyGrain = Math.round(U.sum(territories, (c) => c.grainOutput * 0.025 * S.gentryGrainFactor(c)));
+    st.resources.silver += salary + tax;
+    st.resources.grain += levyGrain + liegeGrain;
+    st.stats.moneyEarned += salary + tax;
+    st.stats.grainEarned += levyGrain + liegeGrain;
+    if (salary + tax > 0) {
+      reports.push(`月俸与赋税入库：银 ${salary + tax} 两。`);
+    }
+    if (liegeGrain > 0) reports.push(`主上拨付军粮 ${liegeGrain} 石。`);
+    if (levyGrain > 0) reports.push(`治下输粮 ${levyGrain} 石入军仓。`);
+
+    // 军饷与军粮
+    if (troops > 0) {
+      const pay = Math.max(1, Math.round(troops * 0.014 + 2));
+      const food = Math.max(1, Math.round(troops * 0.14));
+      if (st.resources.silver >= pay && st.resources.grain >= food) {
+        st.resources.silver -= pay;
+        st.resources.grain -= food;
+        st.stats.moneySpent += pay;
+        st.army.arrears = Math.max(0, st.army.arrears - 1);
+        st.army.supply = U.clamp(st.army.supply + 6, 0, 100);
+        st.army.units.forEach((u) => {
+          u.loyalty = U.clamp(u.loyalty + 1, 0, 100);
+          u.morale = U.clamp(u.morale + 1, 0, 100);
+        });
+      } else {
+        const unpaid = [];
+        if (st.resources.silver < pay) unpaid.push('军饷');
+        if (st.resources.grain < food) unpaid.push('军粮');
+        st.resources.silver = Math.max(0, st.resources.silver - Math.min(pay, st.resources.silver));
+        st.resources.grain = Math.max(0, st.resources.grain - Math.min(food, st.resources.grain));
+        st.army.arrears += 1;
+        st.army.supply = U.clamp(st.army.supply - 22, 0, 100);
+        S.adjustUnitLoyalty(st, -4);
+        S.adjustUnitMorale(st, -6);
+        reports.push(`军中缺${unpaid.join('、')}，士气与忠心下滑。欠饷 ${st.army.arrears} 月。`);
+        S.addLog(st, `【军需】本月缺${unpaid.join('、')}，营中怨气渐生。`, 'danger');
+      }
+    } else {
+      st.army.supply = U.clamp(st.army.supply + 4, 0, 100);
+    }
+
+    // 部曲忠心自然回落/回升与逃亡
+    st.army.units.forEach((u) => {
+      const target = 48 + st.player.charisma * 0.18 + (st.army.arrears > 0 ? -12 : 4);
+      if (u.loyalty > target) u.loyalty = U.clamp(u.loyalty - 1, 0, 100);
+      else if (u.loyalty < target) u.loyalty = U.clamp(u.loyalty + 1, 0, 100);
+      u.morale = U.clamp(u.morale + (st.army.arrears > 0 ? -1 : 1), 0, 100);
+    });
+    reports.push(...S.desertionCheck(st));
+
+    // 城池民政与仓廪
+    st.cities.forEach((city) => {
+      if (city.siege) return;
+      const growth = Math.round(city.grainOutput * 0.1 * S.gentryGrainFactor(city));
+      city.granary = Math.min(city.maxGranary, city.granary + growth);
+      const supportDrift = city.granary > city.grainOutput * 2 ? 0.6 : -0.8;
+      city.support = U.clamp(city.support + supportDrift, 0, 100);
+      if (city.support > 60) city.population = Math.round(city.population * 1.0008);
+      else if (city.support < 35) city.population = Math.round(city.population * 0.9994);
+      city.ablebodied = Math.round(city.population * 0.27);
+      city.households = Math.round(city.population / 4.6);
+      city.morale = U.clamp(city.morale + (city.support > 50 ? 1 : -1), 10, 100);
+      if (city.faction === st.player.faction && city.governor === 'player') {
+        S.adjustGentryRelation(st, city, -0.2);
+      }
+      if (city.garrison < city.population * 0.03 && city.support > 30) {
+        city.garrison += Math.round(city.population * 0.001);
+      }
+    });
+
+    // 天下大势
+    const sim = S.simulateWorldMonth(st);
+    reports.push(...sim);
+    reports.push(...S.checkSuppression(st));
+
+    // 朝堂猜疑缓慢发酵
+    if (st.court.liege) {
+      const powerPressure = S.totalTroops(st) / 900 + S.territories(st).length * 0.9;
+      st.court.suspicion = U.clamp(st.court.suspicion + 0.35 + powerPressure * 0.08, 0, 100);
+      st.court.favor = U.clamp(st.court.favor - 0.15, 0, 100);
+    }
+    st.player.corruption = U.clamp(st.player.corruption - 0.2, 0, 100);
+    S.updateAmbition(st);
+    return [...new Set(reports)].filter(Boolean);
+  };
+
+  S.simulateWorldMonth = function (st) {
+    const reports = [];
+    const tensionGain = 1 + (st.world.rebellionTriggered ? 1.2 : 0) + st.world.wars.length * 0.25 + st.player.corruption * 0.03;
+    st.world.tension = U.clamp(st.world.tension + tensionGain + U.rand(-1.2, 0.8), 0, 100);
+    st.world.chaos = U.clamp(st.world.chaos + (st.world.rebellionTriggered ? 1 : 0.2), 0, 100);
+
+    // 边境摩擦与战报：只改变守军/仓廪，不直接吞并玩家治下
+    st.world.wars.forEach((war) => {
+      if (!U.chance(38)) return;
+      const a = war[0];
+      const b = war[1];
+      const borderA = st.cities.filter((c) => c.faction === a && (BW.ROAD_ADJ[c.id] || []).some((e) => st.cityIndex[e.to]?.faction === b));
+      const borderB = st.cities.filter((c) => c.faction === b && (BW.ROAD_ADJ[c.id] || []).some((e) => st.cityIndex[e.to]?.faction === a));
+      const attacker = U.chance(50) ? a : b;
+      let targets = attacker === a ? borderB : borderA;
+      if (!targets.length) return;
+      const league = (st.world.coalitions || []).find((l) => l.factionId === attacker);
+      let target = null;
+      if (league && league.targetFaction === (attacker === a ? b : a)) {
+        const goal = S.getCity(st, league.capitalId);
+        const canReachGoal = goal && goal.faction === league.targetFaction
+          && st.cities.some((c) => c.faction === attacker && (BW.ROAD_ADJ[c.id] || []).some((e) => e.to === goal.id));
+        if (canReachGoal && targets.some((c) => c.id === goal.id)) target = goal;
+      }
+      target = target || U.pick(targets);
+      if (target.governor === 'player' || target.faction === 'player') {
+        // 玩家治下的城池不做静默易帜：在城则转为守城战，不在城则只损兵折粮。
+        target.garrison = Math.max(100, Math.round(target.garrison * 0.94));
+        target.granary = Math.max(0, Math.round(target.granary * 0.94));
+        target.morale = U.clamp(target.morale - 2, 0, 100);
+        S.addWorldLog(st, `【军情】${S.faction(st, attacker)?.name || attacker}游骑袭扰${target.name}外围，守军闭门拒守。`);
+        return;
+      }
+      const defPower = target.garrison * (0.8 + target.wall / 180) * (0.5 + target.morale / 160);
+      const atkFaction = S.factionStats(st, attacker);
+      const atkPower = Math.max(300, atkFaction.troops * 0.11);
+      if (atkPower > defPower * 1.2 && U.chance(32)) {
+        const old = target.faction;
+        target.garrison = Math.max(150, Math.round(target.garrison * 0.45));
+        target.granary = Math.round(target.granary * 0.7);
+        target.support = U.clamp(target.support - 8, 0, 100);
+        target.morale = U.clamp(target.morale - 10, 0, 100);
+        S.setCityFaction(st, target.id, attacker);
+        S.addWorldLog(st, `【战报】${S.faction(st, attacker)?.name || attacker}袭取${target.name}，${S.faction(st, old)?.name || old}守军溃退。`);
+        reports.push(`${target.name}易帜。`);
+      } else {
+        target.garrison = Math.max(120, Math.round(target.garrison * U.rand(0.88, 0.98)));
+        target.granary = Math.max(0, Math.round(target.granary * 0.96));
+        target.morale = U.clamp(target.morale - 2, 0, 100);
+        if (U.chance(40)) {
+          S.addWorldLog(st, `【边报】${S.faction(st, attacker)?.name || attacker}与${target.name}守军接战，未分胜负。`);
+        }
+      }
+    });
+
+    // 盟军的首要目标：把占据旧都的势力逐出旧都
+    (st.world.coalitions || []).forEach((c) => {
+      if (c.completedDay) return;
+      const league = S.faction(st, c.factionId);
+      const goal = S.getCity(st, c.capitalId);
+      const target = S.faction(st, c.targetFaction);
+      if (!league || !league.active || !goal || !target) return;
+      if (goal.faction !== c.targetFaction) return;
+      if (goal.governor === 'player') return;
+      const reachable = st.cities.some((city) => city.faction === c.factionId
+        && (BW.ROAD_ADJ[city.id] || []).some((e) => e.to === goal.id));
+      if (!reachable || !U.chance(28)) return;
+      const attack = S.factionStats(st, c.factionId).troops * U.rand(0.12, 0.2);
+      const defense = S.cityDefensePower(goal);
+      if (attack > defense * 1.05 && U.chance(36)) {
+        const old = goal.faction;
+        S.setCityFaction(st, goal.id, c.factionId);
+        goal.garrison = Math.max(200, Math.round(goal.garrison * 0.35));
+        goal.support = U.clamp(goal.support + 6, 0, 100);
+        c.completedDay = S.dayIndex(st);
+        S.addWorldLog(st, `【旧都】${league.name}攻入${goal.name}，${S.faction(st, old)?.name || old}的守军溃散。盟军终于踏进了旧都。`);
+        reports.push(`${league.name}收复${goal.name}。`);
+      } else {
+        goal.garrison = Math.max(100, Math.round(goal.garrison * 0.92));
+        goal.morale = U.clamp(goal.morale - 3, 0, 100);
+        if (U.chance(45)) S.addWorldLog(st, `【旧都】${league.name}猛攻${goal.name}，城头火光彻夜不息。`);
+      }
+    });
+
+    // 叛乱蔓延：义军会攻取邻近小城
+    if (st.world.liuzhenActive) {
+      if (U.chance(42)) {
+        const candidates = st.cities.filter((c) => c.faction === 'wei' && c.region === '朔漠' && c.id !== st.locationId && c.governor !== 'player');
+        if (candidates.length) {
+          const city = U.weightedPick(candidates, (c) => (c.support < 42 ? 2 : 1));
+          const chance = city.support < 40 ? 55 : 28;
+          if (U.chance(chance)) {
+            S.setCityFaction(st, city.id, 'liuzhen');
+            city.garrison = Math.round(city.garrison * 0.8 + 400);
+            city.support = U.clamp(city.support - 4, 0, 100);
+            S.addWorldLog(st, `【烽火】六镇义军攻入${city.name}，镇中军户响应。`);
+            reports.push(`六镇义军攻入${city.name}。`);
+          } else if (U.chance(30)) {
+            city.garrison = Math.max(120, Math.round(city.garrison * 0.9));
+            S.addWorldLog(st, `【烽火】义军攻打${city.name}，守军勉力击退。`);
+          }
+        }
+      }
+    }
+    if (st.world.hebeiActive && U.chance(30)) {
+      const candidates = st.cities.filter((c) => c.faction === 'wei' && ['河北', '幽燕'].includes(c.region));
+      if (candidates.length) {
+        const city = U.pick(candidates);
+        S.addWorldLog(st, `【河北】葛荣部众剽掠${city.name}四郊，城中戒严。`);
+        city.support = U.clamp(city.support - 3, 0, 100);
+      }
+    }
+
+    // 敌军围我城池：只有玩家身处治下城池时，才转入可交互的守城战。
+    if (!st.world.pendingDefense && U.chance(13)) {
+      const city = S.currentCity(st);
+      if (city && (city.governor === 'player' || city.faction === 'player')) {
+        const enemies = (BW.ROAD_ADJ[city.id] || [])
+          .map((e) => S.getCity(st, e.to))
+          .filter((c) => c && c.faction !== st.player.faction && S.isAtWar(st, st.player.faction, c.faction));
+        if (enemies.length) {
+          const enemyCity = U.pick(enemies);
+          const stats = S.factionStats(st, enemyCity.faction);
+          st.world.pendingDefense = {
+            cityId: city.id,
+            attackerFaction: enemyCity.faction,
+            enemySize: Math.max(240, Math.round(stats.troops * U.rand(0.12, 0.22))),
+            enemyLeader: S.faction(st, enemyCity.faction)?.liege || '敌军主将',
+          };
+          S.addWorldLog(st, `【告急】${S.faction(st, enemyCity.faction)?.name || '敌军'}自${enemyCity.name}出动，向${city.name}压来。`);
+        }
+      }
+    }
+    S.checkTimers(st);
+    return reports;
+  };
+
+  S.checkTimers = function (st) {
+    const d = st.date;
+    const w = st.world;
+    const dateNum = d.year * 100 + d.month;
+    const historyLine = !!st.ui?.historyLine;
+    if (!w.rebellionTriggered && !w.pendingMajor && dateNum >= 52404) {
+      w.pendingMajor = 'six_garrisons';
+      S.addWorldLog(st, '【风声】沃野镇军粮断绝，镇民聚于军府之外，边帅闭门不出。');
+    }
+    if (w.rebellionTriggered && !w.hebeiTriggered && !w.pendingMajor && dateNum >= 52603 && (historyLine || w.tension >= 48)) {
+      w.pendingMajor = 'hebei_rebellion';
+    }
+    if (w.rebellionTriggered && !w.guanlongTriggered && !w.pendingMajor && dateNum >= 52502 && (historyLine || w.tension >= 50)) {
+      w.pendingMajor = 'guanlong_rebellion';
+    }
+    if (w.rebellionTriggered && !w.erzhuTriggered && !w.pendingMajor && dateNum >= 52802 && (historyLine || st.player.fame >= 30)) {
+      w.pendingMajor = 'erzhu_rise';
+    }
+    if (w.tension >= 70 && !w.rebellionTriggered && !w.pendingMajor) {
+      w.pendingMajor = 'six_garrisons';
+    }
+    if (w.tension >= 82 && w.rebellionTriggered && !w.pendingMajor && !w.hebeiTriggered) {
+      w.pendingMajor = 'hebei_rebellion';
+    }
+  };
+
+  S.consumeMajor = function (st) {
+    const key = st.world.pendingMajor;
+    st.world.pendingMajor = null;
+    return key;
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 事件效果                                                           */
+  /* ------------------------------------------------------------------ */
+  S.applyEffects = function (st, effects = {}) {
+    const lines = [];
+    if (!effects || typeof effects !== 'object') return lines;
+    const p = st.player;
+    const res = st.resources;
+
+    const addRes = (key, amount) => {
+      if (!amount) return;
+      res[key] = Math.max(0, (res[key] || 0) + amount);
+      if (key === 'silver' && amount > 0) st.stats.moneyEarned += amount;
+      if (key === 'grain' && amount > 0) st.stats.grainEarned += amount;
+      lines.push(`${key === 'silver' ? '银钱' : key === 'grain' ? '粮秣' : '战马'} ${U.fmtSigned(amount)}`);
+    };
+    if (effects.silver) addRes('silver', Math.round(effects.silver));
+    if (effects.gold) addRes('silver', Math.round(effects.gold));
+    if (effects.grain) addRes('grain', Math.round(effects.grain));
+    if (effects.horses) addRes('horses', Math.round(effects.horses));
+
+    if (effects.health) {
+      p.health = U.clamp(p.health + Math.round(effects.health), 0, p.healthMax);
+      lines.push(`体质 ${U.fmtSigned(effects.health)}`);
+    }
+    ['martial', 'cunning', 'commerce', 'governance', 'charisma'].forEach((attr) => {
+      if (effects[attr]) {
+        p[attr] = U.clamp((p[attr] || 0) + Math.round(effects[attr]), 0, 100);
+        const label = { martial: '武略', cunning: '机谋', commerce: '商贾', governance: '治政', charisma: '声望气质' }[attr];
+        lines.push(`${label} ${U.fmtSigned(effects[attr])}`);
+      }
+    });
+    if (effects.fame) {
+      p.fame = U.clamp(p.fame + Math.round(effects.fame), 0, 100);
+      lines.push(`声望 ${U.fmtSigned(effects.fame)}`);
+    }
+    if (effects.merit) {
+      p.merit = U.clamp(p.merit + Math.round(effects.merit), 0, 999);
+      st.court.merit = p.merit;
+      lines.push(`军功 ${U.fmtSigned(effects.merit)}`);
+    }
+    if (effects.corruption) {
+      p.corruption = U.clamp(p.corruption + Math.round(effects.corruption), 0, 100);
+      lines.push(`贪墨之名 ${U.fmtSigned(effects.corruption)}`);
+    }
+    if (effects.favor) {
+      st.court.favor = U.clamp(st.court.favor + Math.round(effects.favor), 0, 100);
+      lines.push(`主上恩宠 ${U.fmtSigned(effects.favor)}`);
+    }
+    if (effects.suspicion) {
+      st.court.suspicion = U.clamp(st.court.suspicion + Math.round(effects.suspicion), 0, 100);
+      lines.push(`主上猜疑 ${U.fmtSigned(effects.suspicion)}`);
+    }
+    if (effects.morale) {
+      S.adjustUnitMorale(st, Math.round(effects.morale));
+      lines.push(`军心 ${U.fmtSigned(effects.morale)}`);
+    }
+    if (effects.loyalty) {
+      S.adjustUnitLoyalty(st, Math.round(effects.loyalty));
+      lines.push(`忠心 ${U.fmtSigned(effects.loyalty)}`);
+    }
+    if (effects.training) {
+      st.army.training = U.clamp((st.army.training || 0) + Math.round(effects.training), 0, 100);
+      st.army.units.forEach((u) => { u.training = U.clamp(u.training + Math.round(effects.training), 0, 100); });
+      lines.push(`训练 ${U.fmtSigned(effects.training)}`);
+    }
+    if (effects.supply) {
+      st.army.supply = U.clamp((st.army.supply || 0) + Math.round(effects.supply), 0, 100);
+      lines.push(`军需 ${U.fmtSigned(effects.supply)}`);
+    }
+    if (effects.arrears) {
+      st.army.arrears = Math.max(0, st.army.arrears + Math.round(effects.arrears));
+      lines.push(`欠饷 ${U.fmtSigned(effects.arrears)} 月`);
+    }
+    if (effects.soldiers) {
+      const count = Math.round(effects.soldiers);
+      if (count > 0) {
+        const available = S.armyCapacity(st) - S.allTroops(st);
+        const actual = Math.min(count, Math.max(0, available));
+        if (actual > 0) {
+          const type = effects.unitType || '步';
+          const existing = st.army.units.find((u) => u.type === type && u.size < u.maxSize);
+          if (existing) existing.size += actual;
+          else S.addUnit(st, { type, size: actual });
+          lines.push(`部曲 +${actual} 人`);
+        } else lines.push('官身所限，无法再增兵');
+      }
+    }
+    if (effects.loyaltyAll) S.adjustUnitLoyalty(st, Math.round(effects.loyaltyAll));
+    if (effects.moraleAll) S.adjustUnitMorale(st, Math.round(effects.moraleAll));
+
+    if (effects.relation && typeof effects.relation === 'object') {
+      Object.entries(effects.relation).forEach(([fid, delta]) => {
+        st.player.relations = st.player.relations || {};
+        st.player.relations[fid] = U.clamp((st.player.relations[fid] || 0) + Number(delta || 0), -100, 100);
+        const f = S.faction(st, fid);
+        if (f) lines.push(`${f.name}关系 ${U.fmtSigned(delta)}`);
+      });
+    }
+
+    if (effects.city) {
+      const cityEffects = Array.isArray(effects.city) ? effects.city : [effects.city];
+      cityEffects.forEach((ce) => {
+        if (!ce) return;
+        const city = ce.id ? S.getCity(st, ce.id) : S.currentCity(st);
+        if (!city) return;
+        if (ce.granary) { city.granary = U.clamp(city.granary + ce.granary, 0, city.maxGranary); lines.push(`${city.name}存粮 ${U.fmtSigned(ce.granary)}`); }
+        if (ce.population) { city.population = Math.max(0, city.population + ce.population); lines.push(`${city.name}人口 ${U.fmtSigned(ce.population)}`); }
+        if (ce.garrison) { city.garrison = Math.max(0, city.garrison + ce.garrison); lines.push(`${city.name}守军 ${U.fmtSigned(ce.garrison)}`); }
+        if (ce.morale) { city.morale = U.clamp(city.morale + ce.morale, 0, 100); }
+        if (ce.support) { city.support = U.clamp(city.support + ce.support, 0, 100); }
+        if (ce.wall) { city.wall = U.clamp(city.wall + ce.wall, 0, 100); }
+        if (ce.gentryRelation) { city.gentryRelation = U.clamp(city.gentryRelation + ce.gentryRelation, -100, 100); }
+        if (ce.gentryInfluence) { city.gentryInfluence = U.clamp(city.gentryInfluence + ce.gentryInfluence, 0, 100); }
+        if (ce.ablebodied) { city.ablebodied = Math.max(0, city.ablebodied + ce.ablebodied); }
+        if (ce.faction) S.setCityFaction(st, city.id, ce.faction);
+        if (ce.governor !== undefined) city.governor = ce.governor;
+      });
+    }
+
+    if (effects.reveal && Array.isArray(effects.reveal)) {
+      S.revealCities(st, effects.reveal);
+    }
+    if (effects.flag && typeof effects.flag === 'object') {
+      Object.entries(effects.flag).forEach(([k, v]) => { st.story.flags[k] = v; });
+    }
+    if (effects.flags && typeof effects.flags === 'object') {
+      Object.entries(effects.flags).forEach(([k, v]) => { st.story.flags[k] = v; });
+    }
+    if (effects.memory) S.remember(st, effects.memory);
+    if (effects.consequence) {
+      st.story.consequences.unshift(effects.consequence);
+      if (st.story.consequences.length > 30) st.story.consequences.length = 30;
+    }
+    if (effects.activate) {
+      (Array.isArray(effects.activate) ? effects.activate : [effects.activate]).forEach((fid) => S.activateFaction(st, fid));
+    }
+    if (effects.war) {
+      const pairs = Array.isArray(effects.war[0]) ? effects.war : [effects.war];
+      pairs.forEach((pair) => {
+        if (Array.isArray(pair)) S.declareWar(st, pair[0], pair[1]);
+      });
+    }
+    if (effects.peace) {
+      const pairs = Array.isArray(effects.peace[0]) ? effects.peace : [effects.peace];
+      pairs.forEach((pair) => {
+        if (Array.isArray(pair)) S.makePeace(st, pair[0], pair[1]);
+      });
+    }
+    if (effects.promote) {
+      const r = S.tryPromote(st, { free: true });
+      if (r.ok) lines.push(`升任${st.player.title}`);
+    }
+    if (effects.title) {
+      st.player.title = effects.title;
+      lines.push(`官职：${effects.title}`);
+    }
+    return lines;
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 仕途                                                               */
+  /* ------------------------------------------------------------------ */
+  S.tryPromote = function (st, opts = {}) {
+    if (!st.court.liege) return { ok: false, reason: '你尚未投效任何一方，无人可封你的官。' };
+    const next = BW.RANKS[st.player.rank + 1];
+    if (!next) return { ok: false, reason: '你已位极人臣。' };
+    const merit = st.court.merit || st.player.merit;
+    if (!opts.free && merit < next.merit) {
+      return { ok: false, reason: `还需 ${next.merit - merit} 点军功，方可议升${next.title}。` };
+    }
+    if (!opts.free && st.court.favor < 8) {
+      return { ok: false, reason: '主上对你尚无足够恩信，先立些功劳，或疏通一二。' };
+    }
+    st.player.rank += 1;
+    st.player.title = next.title;
+    st.player.merit = Math.max(0, st.player.merit - next.merit);
+    st.court.merit = st.player.merit;
+    st.court.favor = U.clamp(st.court.favor - 5, 0, 100);
+    S.addLog(st, `【擢升】你被授为${next.title}，可统 ${S.armyCapacity(st)} 人。`, 'court');
+    S.addChronicle(st, `升任${next.title}。`, 'promotion');
+    U.bus.emit('promotion', { st, rank: st.player.rank });
+    return { ok: true, rank: st.player.rank, title: next.title };
+  };
+  S.bribeSuperior = function (st, amount = 60) {
+    if (!st.court.liege) return { ok: false, reason: '你尚无上级可贿。' };
+    if (st.resources.silver < amount) return { ok: false, reason: '银钱不足。' };
+    st.resources.silver -= amount;
+    st.stats.moneySpent += amount;
+    st.court.bribeCount += 1;
+    st.player.corruption = U.clamp(st.player.corruption + 4, 0, 100);
+    const favorGain = Math.round(3 + amount / 30);
+    st.court.favor = U.clamp(st.court.favor + favorGain, 0, 100);
+    st.court.suspicion = U.clamp(st.court.suspicion + U.rand(0, 3), 0, 100);
+    let promoted = null;
+    const next = BW.RANKS[st.player.rank + 1];
+    if (next && st.court.favor >= 22 && U.chance(U.clamp(38 + amount / 6 + st.player.cunning * 0.2, 20, 88))) {
+      const result = S.tryPromote(st, { free: true });
+      if (result.ok) promoted = result.title;
+    }
+    S.addLog(st, `【行贿】你向${st.court.liegeName || '上官'}奉上 ${amount} 两银。恩宠 +${favorGain}${promoted ? `，得授${promoted}` : ''}。`, 'court');
+    return { ok: true, favorGain, promoted, amount };
+  };
+
+  S.canJoinFaction = function (st) {
+    if (!st || st.phase === 'dead') return { ok: false, reason: '此局已终。' };
+    if (st.court.liege) {
+      return { ok: false, reason: `你已在${st.court.liegeName || st.court.liege}麾下。若要改换门庭，先辞官。` };
+    }
+    if (st.player.faction === 'player') {
+      return { ok: false, reason: '你已自立旗号，不能再以臣属身份投效他人。' };
+    }
+    return { ok: true, reason: '' };
+  };
+
+  S.joinFaction = function (st, factionId) {
+    const joinCheck = S.canJoinFaction(st);
+    if (!joinCheck.ok) return { ok: false, reason: joinCheck.reason };
+    const faction = S.faction(st, factionId);
+    if (!faction) return { ok: false, reason: '无此势力。' };
+    if (!faction.active) return { ok: false, reason: '此势力尚未登上舞台。' };
+    if (factionId === 'player') return { ok: false, reason: '你已在自己旗下。' };
+    if (factionId === st.player.faction && st.court.liege) return { ok: false, reason: '你已在此势力之中。' };
+    const oldFaction = st.player.faction;
+    const oldLiege = st.court.liege;
+    if (oldFaction === 'player' && factionId !== 'player') {
+      // 带着自己的地盘投效：城池名义上归入新主，实际仍由你治理。
+      st.cities.forEach((c) => {
+        if (c.faction === 'player') {
+          c.faction = factionId;
+          c.governor = 'player';
+        }
+      });
+      S.addChronicle(st, `携${st.territories(st).length}城投效${faction.name}。`, 'join');
+    }
+    if (oldLiege && oldFaction !== factionId) {
+      const oldF = S.faction(st, oldFaction);
+      if (oldF) {
+        st.player.relations = st.player.relations || {};
+        st.player.relations[oldFaction] = U.clamp((st.player.relations[oldFaction] || 0) - 45, -100, 100);
+      }
+      // 背主改投，旧主不会再让你握着他的城池。
+      st.cities.forEach((c) => {
+        if (c.governor === 'player' && c.faction === oldFaction) {
+          c.governor = null;
+          S.addLog(st, `【失地】你离开${oldF?.name || oldFaction}后，${c.name}被旧主收回。`, 'court');
+        }
+      });
+      st.player.betrayals += 1;
+      S.declareWar(st, oldFaction, factionId, `${st.player.name}背${S.faction(st, oldFaction)?.name || oldFaction}而投${faction.name}，两方交恶。`);
+      S.addChronicle(st, `你离开${S.faction(st, oldFaction)?.name || oldFaction}，改投${faction.name}。`, 'betrayal');
+    }
+    st.player.faction = factionId;
+    st.world.activeFactions = U.uniq([...st.world.activeFactions, factionId]);
+    st.court.liege = faction.liege;
+    st.court.liegeFaction = factionId;
+    st.court.liegeName = faction.liege;
+    st.court.favor = 22;
+    st.court.suspicion = 12;
+    st.court.merit = 0;
+    st.court.adviceCount = 0;
+    st.player.merit = 0;
+    st.player.rank = Math.max(st.player.rank, faction.join.rank || 1);
+    st.player.title = faction.join.title || S.rankData(st).title;
+    if (faction.join.silver) st.resources.silver += faction.join.silver;
+    if (faction.join.grain) st.resources.grain += faction.join.grain;
+    const capacity = S.armyCapacity(st) - S.allTroops(st);
+    const troops = Math.min(capacity, faction.join.troops || 0);
+    if (troops > 0 && st.army.units.length < S.maxUnits(st)) {
+      S.addUnit(st, { type: faction.join.unitType || '步', size: troops, cityId: st.locationId });
+    }
+    // 若身处敌境，移往都城或最近友城
+    const current = S.currentCity(st);
+    if (current && (current.faction !== factionId)) {
+      const dest = S.getCity(st, faction.capital) || st.cities.find((c) => c.faction === factionId);
+      if (dest) {
+        st.previousLocationId = st.locationId;
+        st.locationId = dest.id;
+        S.revealCities(st, [dest.id], { silent: true });
+      }
+    }
+    st.player.joinedOnce = true;
+    S.activateFaction(st, factionId);
+    S.refreshWeather(st);
+    S.addLog(st, `【投效】你归入${faction.name}${faction.liege ? '，主上' + faction.liege : ''}麾下，授${st.player.title}。`, 'court');
+    S.addChronicle(st, `投效${faction.name}，授${st.player.title}。`, 'join');
+    S.remember(st, `你投效${faction.name}，主上为${faction.liege}。`);
+    S.updateAmbition(st);
+    return { ok: true, faction, oldFaction };
+  };
+
+  S.leaveFaction = function (st, opts = {}) {
+    if (!st.court.liege) return { ok: false, reason: '你本无主。' };
+    const factionId = st.player.faction;
+    const faction = S.faction(st, factionId);
+    if (st.world.suppression?.active) S.failSuppression(st, '你辞去官身，平叛军务随之解除。');
+    st.court.liege = null;
+    st.court.liegeFaction = null;
+    st.court.liegeName = '';
+    st.court.favor = 0;
+    st.court.suspicion = 0;
+    st.court.merit = 0;
+    st.player.merit = 0;
+    st.player.title = '无主之将';
+    if (st.player.relations) st.player.relations[factionId] = U.clamp((st.player.relations[factionId] || 0) - 30, -100, 100);
+    st.cities.forEach((c) => {
+      if (c.governor === 'player' && c.faction === factionId) c.governor = null;
+    });
+    const homeCity = S.getCity(st, st.player.townId);
+    const homeFactionDef = homeCity ? st.factions[homeCity.faction] : null;
+    const homeFaction = homeFactionDef && !homeFactionDef.hidden ? homeCity.faction : 'wei';
+    st.player.faction = homeFaction;
+    S.addLog(st, `【去官】你辞去${faction ? faction.name : ''}的官职，成为无主之人。可重新择主。`, 'court');
+    S.addChronicle(st, `弃官离去，重为白身。`, 'court');
+    return { ok: true };
+  };
+
+  S.maxTerritories = function (st) {
+    // 自立之后不再限制可收入治下的城市数量；官职只约束臣属时期。
+    if (st.player.faction === 'player') return 9999;
+    return Math.max(1, 1 + Math.floor((st.player.rank || 0) / 1.5));
+  };
+
+  S.claimCityCost = function (city) {
+    return 35 + Math.max(0, Math.round(((city?.wall || 40) - 40) * 0.8));
+  };
+
+  S.claimCityCheck = function (st, city) {
+    const reasons = [];
+    if (!city) reasons.push('没有可领的城。');
+    if (S.territories(st).length >= S.maxTerritories(st)) {
+      reasons.push(`领城已满（${S.maxTerritories(st)} 座），须升官或先放弃旧城`);
+    }
+    if (st.player.fame < 8) reasons.push('声望不足（需 8）');
+    if (st.resources.silver < S.claimCityCost(city)) reasons.push(`需银 ${S.claimCityCost(city)} 两`);
+    if (S.totalTroops(st) < 120) reasons.push('部曲不足（需 120 人）');
+    return { ok: reasons.length === 0, reasons, cost: S.claimCityCost(city) };
+  };
+
+  S.canIndependence = function (st) {
+    if (st.player.faction === 'player') {
+      return { ok: false, reasons: ['你已自立旗号，不能再行一次自立之礼。'] };
+    }
+    const terr = S.territories(st);
+    const reasons = [];
+    if (!st.court.liege) reasons.push('你尚无官身，何谈自立');
+    if (terr.length < 1) reasons.push('至少须治理一座城池');
+    if (S.totalTroops(st) < 200) reasons.push('至少须有二百部曲');
+    if (st.player.fame < 25) reasons.push('声望未孚，难以服众');
+    if (!st.court.liege) {
+      // 无主但已有城池与部曲，也可自立
+      if (terr.length >= 1 && S.totalTroops(st) >= 200 && st.player.fame >= 25) reasons.length = 0;
+    }
+    return { ok: reasons.length === 0, reasons };
+  };
+
+  S.imperialSeats = function (st) {
+    return S.territories(st).filter((c) => c.id === 'pingcheng' || ['州', '都'].includes(c.level) || c.capital);
+  };
+
+  S.canClaimKingdom = function (st) {
+    const reasons = [];
+    if (st.player.faction !== 'player') reasons.push('须先据城自立');
+    if (st.player.kingdom) reasons.push('你已称王');
+    if (S.territories(st).length < 5) reasons.push(`至少须据五城（现 ${S.territories(st).length} 城）`);
+    if (st.player.fame < 30) reasons.push('声望不足（需 30）');
+    if (st.resources.silver < 120) reasons.push('需银 120 两');
+    return { ok: reasons.length === 0, reasons, cost: 120, cities: S.territories(st).length };
+  };
+
+  S.normalizeDynastyName = function (name, fallback = '大魏') {
+    const clean = String(name || '').replace(/[<>"'\\/\s]/g, '').trim().slice(0, 4);
+    return clean || fallback;
+  };
+
+  S.claimKingdom = function (st, dynastyName) {
+    const check = S.canClaimKingdom(st);
+    if (!check.ok) return { ok: false, reason: check.reasons.join('；') };
+    const dynasty = S.normalizeDynastyName(dynastyName, st.player.dynastyName || '大魏');
+    st.resources.silver -= check.cost;
+    st.stats.moneySpent += check.cost;
+    st.player.kingdom = true;
+    st.player.dynastyName = dynasty;
+    st.player.kingdomTitle = `${dynasty}王`;
+    st.player.title = `${dynasty}王`;
+    st.player.rank = Math.max(st.player.rank, 4);
+    st.factions.player.name = `${dynasty}（王）`;
+    st.world.tension = U.clamp(st.world.tension + 8, 0, 100);
+    S.addLog(st, `【称王】你筑坛告天，建号${dynasty}，自立为${dynasty}王。`, 'milestone');
+    S.addChronicle(st, `${st.player.name}称${dynasty}王，据${S.territories(st).map((c) => c.name).join('、')}。`, 'kingdom');
+    S.addWorldLog(st, `【王号】${st.player.name}建号${dynasty}，自称${dynasty}王，北方诸侯侧目。`);
+    S.updateAmbition(st);
+    return { ok: true, dynasty };
+  };
+
+  S.canClaimEmpire = function (st) {
+    const reasons = [];
+    if (!st.player.kingdom) reasons.push('须先称王');
+    if (st.player.empire) reasons.push('你已称帝');
+    const seats = S.imperialSeats(st);
+    if (!seats.length) reasons.push('须占据平城或州、都级城池');
+    if (st.resources.silver < 300) reasons.push('需银 300 两');
+    return { ok: reasons.length === 0, reasons, cost: 300, seats: seats.map((c) => c.name) };
+  };
+
+  S.claimEmpire = function (st, dynastyName) {
+    const check = S.canClaimEmpire(st);
+    if (!check.ok) return { ok: false, reason: check.reasons.join('；') };
+    const dynasty = S.normalizeDynastyName(dynastyName, st.player.dynastyName || '大魏');
+    st.resources.silver -= check.cost;
+    st.stats.moneySpent += check.cost;
+    st.player.empire = true;
+    st.player.dynastyName = dynasty;
+    st.player.empireTitle = `${dynasty}皇帝`;
+    st.player.title = `${dynasty}皇帝`;
+    st.player.rank = Math.max(st.player.rank, 5);
+    st.factions.player.name = `${dynasty}朝`;
+    if (st.world.puppetEmperor?.active) {
+      st.world.puppetEmperor.active = false;
+      st.world.puppetEmperor.broken = true;
+      st.world.puppetEmperor.deposed = true;
+      S.addWorldLog(st, `【废立】${st.player.name}废去傀儡皇帝，改由自己即皇帝位。`);
+    }
+    st.world.tension = U.clamp(st.world.tension + 16, 0, 100);
+    st.world.chaos = U.clamp(st.world.chaos + 8, 0, 100);
+    S.addLog(st, `【称帝】你即皇帝位，国号${dynasty}。天下从此多了一个自称正统的朝廷。`, 'major');
+    S.addChronicle(st, `${st.player.name}建${dynasty}，即皇帝位，以${check.seats.join('、')}为京畿。`, 'emperor');
+    S.addWorldLog(st, `【称帝】${st.player.name}建号${dynasty}，即皇帝位，四方势力或遣使、或兴兵。`);
+    S.updateAmbition(st);
+    return { ok: true, dynasty };
+  };
+  S.declareIndependence = function (st) {
+    const check = S.canIndependence(st);
+    if (!check.ok) return { ok: false, reason: check.reasons.join('；') };
+    const oldFaction = st.player.faction;
+    if (st.world.suppression?.active) S.failSuppression(st, '你据城自立，朝廷的平叛军务就此中断。');
+    st.player.faction = 'player';
+    st.player.title = '镇北将军';
+    st.player.rank = Math.max(st.player.rank, 3);
+    st.court.liege = null;
+    st.court.liegeFaction = null;
+    st.court.liegeName = '';
+    st.court.favor = 100;
+    st.court.suspicion = 0;
+    st.factions.player.active = true;
+    st.factions.player.hidden = false;
+    if (!st.world.activeFactions.includes('player')) st.world.activeFactions.push('player');
+    S.territories(st).forEach((c) => {
+      c.faction = 'player';
+      c.governor = 'player';
+    });
+    if (oldFaction && oldFaction !== 'player') {
+      S.declareWar(st, oldFaction, 'player', `${st.player.name}据城自立，${S.faction(st, oldFaction)?.name || oldFaction}视之为叛。`);
+    }
+    S.addLog(st, '【自立】你不再奉他人号令，自立旗号。', 'milestone');
+    S.addChronicle(st, `${st.player.name}自立为镇北将军，据${S.territories(st).map((c) => c.name).join('、') || '边地'}。`, 'independence');
+    S.remember(st, '你据城自立，从此不再是任何人的臣属。');
+    S.updateAmbition(st);
+    return { ok: true };
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 平叛军务                                                           */
+  /* ------------------------------------------------------------------ */
+  S.isRebelFaction = function (st, factionId) {
+    const meta = BW.FACTIONS[factionId];
+    return !!(meta && meta.rebel);
+  };
+
+  S.rebelFactions = function (st) {
+    return Object.values(st.factions || {}).filter((f) => f && f.active && S.isRebelFaction(st, f.id));
+  };
+
+  S.suppressionTargets = function (st) {
+    if (!st.court.liege) return [];
+    const liege = st.court.liegeFaction || st.player.faction;
+    if (!liege || S.isRebelFaction(st, liege)) return [];
+    return st.cities.filter((c) => S.isRebelFaction(st, c.faction)
+      && S.isAtWar(st, liege, c.faction)
+      && c.faction !== st.player.faction
+      && c.governor !== 'player');
+  };
+
+  S.suppressionWeight = function (city) {
+    const table = { 都: 40, 州: 34, 郡: 26, 县: 18, 镇: 22, 关: 16, 牙帐: 30 };
+    return table[city.level] || 20;
+  };
+
+  S.suppressionTarget = function (st) {
+    const list = S.suppressionTargets(st);
+    if (!list.length) return null;
+    const sup = st.world.suppression;
+    if (sup && sup.targetId) {
+      const found = list.find((c) => c.id === sup.targetId);
+      if (found) return found;
+    }
+    const here = S.currentCity(st) || st.cityIndex?.[st.locationId];
+    const score = (c) => {
+      const dist = here ? (c.lon - here.lon) ** 2 + (c.lat - here.lat) ** 2 : 0;
+      return dist + c.garrison / 2600;
+    };
+    const target = [...list].sort((a, b) => score(a) - score(b))[0];
+    if (sup) sup.targetId = target.id;
+    return target;
+  };
+
+  S.cycleSuppressionTarget = function (st) {
+    const sup = st.world.suppression;
+    if (!sup || !sup.active) return null;
+    const list = S.suppressionTargets(st);
+    if (!list.length) return null;
+    const idx = Math.max(0, list.findIndex((c) => c.id === sup.targetId));
+    const next = list[(idx + 1) % list.length];
+    sup.targetId = next.id;
+    return next;
+  };
+
+  S.suppressionTabVisible = function (st) {
+    return !!(st.court.liege
+      && st.world.rebellionTriggered
+      && !S.isRebelFaction(st, st.player.faction));
+  };
+
+  S.canRequestSuppression = function (st) {
+    const sup = st.world.suppression;
+    if (sup && sup.active) return { ok: false, reason: '平叛军务正在进行。', targets: [] };
+    if (!st.world.rebellionTriggered) return { ok: false, reason: '六镇尚未举义，朝廷尚未开平叛之科。', targets: [] };
+    if (!st.court.liege) return { ok: false, reason: '你尚无主上，不能奉诏平叛。先投效一方。', targets: [] };
+    if (S.isRebelFaction(st, st.player.faction)) return { ok: false, reason: '你已身在义军之中，朝廷不会把平叛之权交给你。', targets: [] };
+    const liege = st.court.liegeFaction || st.player.faction;
+    const targets = S.suppressionTargets(st);
+    if (!targets.length) return { ok: false, reason: '目下没有与你主上交战的贼城。', targets: [] };
+    if (!S.isAtWar(st, liege, targets[0].faction)) return { ok: false, reason: '朝廷尚未对贼军下诏进剿。', targets: [] };
+    if (st.player.merit < 6) return { ok: false, reason: '军功不足，至少需 6 点军功方可请缨。', targets };
+    if (sup && sup.completedDay && S.dayIndex(st) - sup.completedDay < 180) {
+      return { ok: false, reason: '上一场平叛的余波未平，朝廷暂不另授军务。', targets };
+    }
+    if (sup && sup.failedDay && S.dayIndex(st) - sup.failedDay < 180) {
+      return { ok: false, reason: '你上一场平叛失期，须待朝廷息怒后再请。', targets };
+    }
+    return { ok: true, reason: '', targets };
+  };
+
+  S.startSuppression = function (st) {
+    const check = S.canRequestSuppression(st);
+    if (!check.ok) return { ok: false, reason: check.reason };
+    const targets = check.targets;
+    const target = S.suppressionTarget(st) || targets[0];
+    const day = S.dayIndex(st);
+    const previous = st.world.suppression || {};
+    st.world.suppression = {
+      active: true,
+      liege: st.player.faction,
+      liegeName: st.court.liegeName || '',
+      title: '平叛都督',
+      startDay: day,
+      deadlineDay: day + 540,
+      targetId: target ? target.id : null,
+      progress: 0,
+      required: 100,
+      victories: 0,
+      meritEarned: 0,
+      completed: false,
+      completedDay: previous.completedDay || null,
+      failed: false,
+      failedDay: previous.failedDay || null,
+    };
+    if (target) S.revealCities(st, [target.id], { silent: true });
+    st.court.appointment = '平叛都督';
+    st.court.favor = U.clamp(st.court.favor + 6, 0, 100);
+    st.player.fame = U.clamp(st.player.fame + 4, 0, 100);
+    st.player.merit += 6;
+    st.court.merit = st.player.merit;
+    st.resources.silver += 80;
+    st.resources.grain += 120;
+    st.stats.moneyEarned += 80;
+    st.stats.grainEarned += 120;
+    const unit = S.addUnit(st, {
+      type: '步',
+      size: 300,
+      name: '平叛别部',
+      loyalty: 64,
+      training: 55,
+      cityId: st.locationId,
+    });
+    if (!unit.ok) {
+      st.resources.silver += 120;
+      st.resources.grain += 120;
+      st.stats.moneyEarned += 120;
+      st.stats.grainEarned += 120;
+    }
+    S.addLog(st, `【奉诏】你被授为平叛都督，赐银八十两、粮一百二十石${unit.ok ? '，并拨平叛别部三百人' : '，另折银粮犒军'}。`, 'court');
+    S.addChronicle(st, `奉诏平叛，首指${target ? target.name : '贼城'}。`, 'suppression');
+    S.addWorldLog(st, `【朝廷】授${st.player.name}平叛都督，督军进剿${target ? target.name : '贼军'}。`);
+    S.addLog(st, `【平叛】首期军令：收复${target ? target.name : '贼城'}。限五百四十日。`, 'war');
+    S.updateAmbition(st);
+    return { ok: true, target, unit: unit.ok ? unit.unit : null };
+  };
+
+  S.completeSuppression = function (st) {
+    const sup = st.world.suppression;
+    if (!sup || !sup.active) return [];
+    sup.active = false;
+    sup.completed = true;
+    sup.completedDay = S.dayIndex(st);
+    sup.progress = 100;
+    sup.targetId = null;
+    st.court.appointment = '平叛都督';
+    st.resources.silver += 500;
+    st.resources.grain += 700;
+    st.stats.moneyEarned += 500;
+    st.stats.grainEarned += 700;
+    st.player.fame = U.clamp(st.player.fame + 18, 0, 100);
+    st.player.merit += 30;
+    st.court.merit = st.player.merit;
+    st.court.favor = U.clamp(st.court.favor + 12, 0, 100);
+    st.world.tension = U.clamp(st.world.tension - 12, 0, 100);
+    const promoted = S.tryPromote(st, { free: true });
+    S.addLog(st, `【平叛】贼军大势已去，朝廷嘉奖：银五百两、粮七百石，军功三十，声望十八。${promoted.ok ? `擢升${promoted.title}。` : ''}`, 'milestone');
+    S.addChronicle(st, `平叛功成，复${sup.victories}城。`, 'suppression');
+    S.addWorldLog(st, `【大捷】${st.player.name}平定一路贼军，斩获甚众。`);
+    S.remember(st, '你奉诏平叛，收复多座贼城，朝廷的封赏与猜忌一同到来。');
+    U.bus.emit('suppressionComplete', { st, suppression: sup });
+    return [`平叛功成：复${sup.victories}城，获银五百两、粮七百石。`];
+  };
+
+  S.failSuppression = function (st, reason) {
+    const sup = st.world.suppression;
+    if (!sup || !sup.active) return [];
+    sup.active = false;
+    sup.failed = true;
+    sup.failedDay = S.dayIndex(st);
+    st.court.favor = U.clamp(st.court.favor - 12, 0, 100);
+    st.court.suspicion = U.clamp(st.court.suspicion + 8, 0, 100);
+    st.player.fame = Math.max(0, st.player.fame - 5);
+    S.addLog(st, `【失期】${reason || '平叛军务失期，朝廷震怒。'}`, 'danger');
+    S.addWorldLog(st, `【朝廷】${st.player.name}平叛失期，诏书切责。`);
+    return [reason || '平叛军务失期。'];
+  };
+
+  S.recordSuppressionCapture = function (st, city, oldFaction, newFaction) {
+    const sup = st.world.suppression;
+    if (!sup || !sup.active) return [];
+    if (!S.isRebelFaction(st, oldFaction)) return [];
+    if (newFaction !== st.player.faction && newFaction !== 'player') return [];
+    const points = S.suppressionWeight(city);
+    sup.progress = U.clamp(sup.progress + points, 0, 100);
+    sup.victories += 1;
+    sup.targetId = null;
+    st.player.merit += 6;
+    st.court.merit = st.player.merit;
+    st.player.fame = U.clamp(st.player.fame + 3, 0, 100);
+    st.resources.silver += 60;
+    st.resources.grain += 30;
+    st.stats.moneyEarned += 60;
+    st.stats.grainEarned += 30;
+    const reports = [`平叛战功：收复${city.name}，进度 ${sup.progress}/100。`];
+    S.addLog(st, `【平叛】收复${city.name}，朝廷记功。进度 ${sup.progress}/100。`, 'war');
+    if (sup.progress >= 100 || S.suppressionTargets(st).length === 0) {
+      reports.push(...S.completeSuppression(st));
+    } else {
+      const next = S.suppressionTarget(st);
+      if (next) S.addLog(st, `【军令】下一个目标：${next.name}。`, 'war');
+    }
+    return reports;
+  };
+
+  S.checkSuppression = function (st) {
+    const sup = st.world.suppression;
+    if (!sup || !sup.active) return [];
+    if (S.dayIndex(st) > sup.deadlineDay) {
+      return S.failSuppression(st, '平叛军务逾期，贼势未平。');
+    }
+    if (S.suppressionTargets(st).length === 0) {
+      return S.completeSuppression(st);
+    }
+    return [];
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 城池攻取与治理                                                     */
+  /* ------------------------------------------------------------------ */
+  S.installGovernor = function (st, cityId, who = 'player') {
+    const city = S.getCity(st, cityId);
+    if (!city) return;
+    city.governor = who;
+    if (who === 'player') {
+      S.addLog(st, `【领郡】${city.name}由你治理。`, 'court');
+      S.addChronicle(st, `受命治理${city.name}。`, 'governor');
+      S.updateAmbition(st);
+    }
+  };
+  S.captureCity = function (st, cityId, opts = {}) {
+    const city = S.getCity(st, cityId);
+    if (!city) return { ok: false };
+    const newFaction = opts.faction || st.player.faction;
+    const oldFaction = city.faction;
+    const oldGarrison = city.garrison;
+    city.faction = newFaction;
+    city.governor = opts.governor !== undefined
+      ? opts.governor
+      : newFaction === 'player' ? 'player' : null;
+    city.garrison = Math.max(120, Math.round((opts.garrison != null ? opts.garrison : oldGarrison * 0.12) + 80));
+    city.morale = U.clamp(48 + Math.round(st.player.charisma * 0.2), 10, 100);
+    city.support = U.clamp(city.support - (opts.sacked ? 12 : 4), 0, 100);
+    city.granary = Math.max(0, Math.round(city.granary * (opts.sacked ? 0.55 : 0.82)));
+    city.siege = null;
+    if (opts.loot) {
+      st.resources.silver += opts.loot.silver || 0;
+      st.resources.grain += opts.loot.grain || 0;
+      st.stats.moneyEarned += opts.loot.silver || 0;
+      st.stats.grainEarned += opts.loot.grain || 0;
+    }
+    st.stats.citiesCaptured += 1;
+    S.activateFaction(st, newFaction);
+    S.addLog(st, `【克城】${city.name}落入${S.faction(st, newFaction)?.name || newFaction}之手。`, 'war');
+    S.addChronicle(st, `${city.name}易帜。`, 'map');
+    S.checkCapitalFall(st, city, oldFaction, newFaction);
+    const suppressionReports = opts.playerLed ? S.recordSuppressionCapture(st, city, oldFaction, newFaction) : [];
+    S.updateAmbition(st);
+    U.bus.emit('cityChanged', { st, city, oldFaction });
+    return { ok: true, city, suppression: suppressionReports };
+  };
+
+  S.cityDailyConsumption = function (city) {
+    return Math.max(10, Math.round(city.garrison * 0.03 + city.population * 0.005));
+  };
+  S.citySupplyDays = function (city) {
+    return Math.max(0, Math.floor(city.granary / S.cityDailyConsumption(city)));
+  };
+  S.cityDefensePower = function (city) {
+    return Math.round(city.garrison * (0.65 + city.wall / 140) * (0.55 + city.morale / 160) * (1 + city.support / 400));
+  };
+  S.playerFieldPower = function (st, forceSize) {
+    const troops = forceSize != null ? Math.max(0, Math.round(Number(forceSize) || 0)) : S.totalTroops(st);
+    if (!troops) return 0;
+    const generalPower = S.generalBonus(st).power;
+    return Math.round(troops * (0.55 + S.armyMorale(st) / 170) * (0.7 + S.avgTraining(st) / 250) * (1 + st.player.martial / 300) * (1 + generalPower));
+  };
+  S.surrenderAssessment = function (st, city, offer = {}) {
+    const troops = offer.forceSize != null ? Math.max(0, Math.round(Number(offer.forceSize) || 0)) : S.totalTroops(st);
+    const fieldPower = S.playerFieldPower(st, troops);
+    const defensePower = S.cityDefensePower(city);
+    const ratio = fieldPower / Math.max(1, defensePower);
+    const supplyDays = S.citySupplyDays(city);
+    const enemyStats = S.factionStats(st, city.faction);
+    const ownStats = S.factionStats(st, st.player.faction);
+    const factionRatio = enemyStats.power / Math.max(1, ownStats.power);
+    const moraleLow = 100 - city.morale;
+    const foodLow = U.clamp(100 - (supplyDays / 90) * 100, 0, 100);
+    const ratioFactor = U.clamp((ratio - 0.35) * 58, 0, 42);
+    const moraleFactor = U.clamp(moraleLow * 0.26, 0, 26);
+    const foodFactor = U.clamp(foodLow * 0.2, 0, 20);
+    const sizeFactor = U.clamp((1 - U.clamp(factionRatio, 0.3, 3) / 3) * 12, 0, 12);
+    const reputation = U.clamp(st.player.fame * 0.08 + st.army.victories * 1.2, 0, 12);
+    const rewardValue = offer.reward || 0;
+    const rewardFactor = U.clamp(rewardValue * 0.035, 0, 16);
+    const deception = offer.deceive ? U.clamp(st.player.cunning * 0.09, 0, 9) : 0;
+    const bribe = offer.bribe || 0;
+    const bribeFactor = U.clamp(bribe / 22, 0, 10);
+    const spy = offer.spy ? 10 : 0;
+    const wallPenalty = U.clamp(city.wall * 0.05, 0, 6);
+    const score = U.clamp(
+      Math.round(8 + ratioFactor + moraleFactor + foodFactor + sizeFactor + reputation + rewardFactor + deception + bribeFactor + spy - wallPenalty),
+      0,
+      100
+    );
+    const threshold = 55;
+    let chance = U.clamp(Math.round((score - threshold) * 2.1 + 16), 2, 94);
+    if (supplyDays <= 0) chance = Math.max(chance, 82);
+    if (city.morale < 20) chance = Math.max(chance, 78);
+    if (city.faction === 'player') chance = 0;
+    return {
+      score,
+      chance,
+      threshold,
+      ratio: U.round(ratio, 2),
+      fieldPower,
+      defensePower,
+      supplyDays,
+      factionRatio: U.round(factionRatio, 2),
+      factors: {
+        troops: Math.round(ratioFactor),
+        morale: Math.round(moraleFactor),
+        food: Math.round(foodFactor),
+        size: Math.round(sizeFactor),
+        reputation: Math.round(reputation),
+        reward: Math.round(rewardFactor),
+        deception: Math.round(deception),
+        bribe: Math.round(bribeFactor),
+        spy: Math.round(spy),
+        wall: -Math.round(wallPenalty),
+      },
+      enemyStats,
+      ownStats,
+    };
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 存读档                                                             */
+  /* ------------------------------------------------------------------ */
+  S.save = function (st, opts = {}) {
+    try {
+      const copy = U.deepClone({ ...st, cities: st.cities, cityIndex: undefined });
+      delete copy.cityIndex;
+      copy.ui = copy.ui || {};
+      copy.ui.lastSaveAt = Date.now();
+      copy.buildVersion = BW.BUILD?.version || copy.buildVersion || '0.10.0';
+      const json = JSON.stringify(copy);
+      const previous = U.storage.get(BW.SAVE_KEY);
+      if (previous && !opts.noBackup) U.storage.set(S.SAVE_BACKUP_KEY, previous);
+      const ok = U.storage.set(BW.SAVE_KEY, json);
+      if (U.pogglo) U.pogglo.save(copy);
+      if (ok || U.pogglo?.available) {
+        S.addLog(st, '【存卷】已记下这一段风尘。', 'system');
+        U.bus.emit('saved', { st });
+        return true;
+      }
+      return false;
+    } catch (e) {
+      console.warn('save failed', e);
+      return false;
+    }
+  };
+  S.hasSave = function () {
+    return !!(U.storage.get(BW.SAVE_KEY) || U.storage.get(S.SAVE_BACKUP_KEY) || U.pogglo?.cachedSave);
+  };
+  S.load = function () {
+    const keys = [BW.SAVE_KEY, S.SAVE_BACKUP_KEY];
+    let lastError = null;
+    if (!U.storage.get(BW.SAVE_KEY) && !U.storage.get(S.SAVE_BACKUP_KEY) && U.pogglo?.cachedSave) {
+      try {
+        return S.migrate(JSON.parse(JSON.stringify(U.pogglo.cachedSave)));
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    for (let i = 0; i < keys.length; i++) {
+      try {
+        const raw = U.storage.get(keys[i]);
+        if (!raw) continue;
+        const data = S.migrate(JSON.parse(raw));
+        if (!data) continue;
+        if (i === 1) {
+          data.ui = data.ui || {};
+          data.ui.recoveredFromBackup = true;
+          S.addLog(data, '【存卷】主存档不可读，已从上一份备份恢复。', 'system');
+        }
+        return data;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    if (lastError) console.warn('load failed', lastError);
+    return null;
+  };
+  S.migrate = function (st) {
+    if (!st) return null;
+    st.version = st.version || S.VERSION;
+    st.buildVersion = st.buildVersion || '0.9.0';
+    st.cities = st.cities || [];
+    const savedCityIds = new Set(st.cities.map((c) => c.id));
+    BW.CITIES.forEach((c) => {
+      if (!savedCityIds.has(c.id)) st.cities.push(U.deepClone(c));
+    });
+    st.cityIndex = {};
+    (st.cities || []).forEach((c) => {
+      st.cityIndex[c.id] = c;
+      if (!c.gentryClans) c.gentryClans = [];
+      // 围城是瞬时的交互状态，不随存档恢复，避免读档后卡在围城中。
+      c.siege = null;
+      c.maxGranary = c.maxGranary || Math.round(c.granary * 2.4);
+      c.gentryRelation = c.gentryRelation != null ? c.gentryRelation : 10;
+      S.ensureClanRelations(c);
+    });
+    st.factions = st.factions || U.deepClone(BW.FACTIONS);
+    st.knownCities = st.knownCities || [];
+    st.log = st.log || [];
+    st.chronicle = st.chronicle || [];
+    st.world = st.world || {};
+    st.world.wars = st.world.wars || [];
+    st.world.activeFactions = st.world.activeFactions || ['wei'];
+    st.world.log = st.world.log || [];
+    st.army = st.army || { units: [], supply: 80, training: 20, victories: 0, defeats: 0, arrears: 0 };
+    st.army.units = (st.army.units || []).filter((u) => u && u.size > 0);
+    st.army.units.forEach((u) => { if (u.armor == null) u.armor = 25; });
+    (st.detachments || []).forEach((d) => {
+      (d.units || []).forEach((u) => { if (u.armor == null) u.armor = 25; });
+    });
+    st.story = st.story || {};
+    st.story.flags = st.story.flags || {};
+    st.story.memory = st.story.memory || [];
+    st.story.consequences = st.story.consequences || [];
+    st.story.focusCities = st.story.focusCities || st.knownCities.slice();
+    st.court = st.court || { liege: null, favor: 0, suspicion: 0, merit: 0 };
+    st.player.joinedOnce = !!(st.player.joinedOnce || st.court.liege);
+    st.court.appointment = st.court.appointment || '';
+    st.world.suppression = st.world.suppression || null;
+    st.player.fame = st.player.fame || 0;
+    st.player.rank = st.player.rank || 0;
+    st.ui = st.ui || {};
+    st.ui.autoTimeline = !!st.ui.autoTimeline;
+    st.ui.historyLine = !!st.ui.historyLine;
+    st.weather = st.weather || S.rollWeatherForCity(S.getCity(st, st.locationId), st.date);
+    st.phase = st.phase || 'play';
+    S.ensureWorldExtras(st);
+    S.syncFactionState(st);
+    return st;
+  };
+  S.deleteSave = function () {
+    U.storage.remove(BW.SAVE_KEY);
+    U.storage.remove(S.SAVE_BACKUP_KEY);
+    if (U.pogglo) U.pogglo.clear();
+  };
+  S.exportSave = function (st) {
+    try {
+      return btoa(unescape(encodeURIComponent(JSON.stringify({ ...st, cityIndex: undefined }))));
+    } catch (e) {
+      return null;
+    }
+  };
+  S.importSave = function (encoded) {
+    try {
+      return S.migrate(JSON.parse(decodeURIComponent(escape(atob(encoded)))));
+    } catch (e) {
+      return null;
+    }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* 其他                                                               */
+  /* ------------------------------------------------------------------ */
+  S.canPlayerFight = function (st) {
+    return S.totalTroops(st) > 0 && S.armyMorale(st) > 8;
+  };
+  S.playerHealthState = function (st) {
+    if (st.player.health <= 0) return { label: '垂危', color: '#b04032' };
+    if (st.player.health < 35) return { label: '伤重', color: '#c47a45' };
+    if (st.player.health < 70) return { label: '有伤', color: '#be9c54' };
+    return { label: '安好', color: '#7d9b78' };
+  };
+  S.suspicionState = function (st) {
+    const v = st.court.suspicion;
+    if (v >= 80) return { label: '大祸将至', color: '#c94836' };
+    if (v >= 55) return { label: '见疑', color: '#c98b45' };
+    if (v >= 30) return { label: '微澜', color: '#bba15d' };
+    return { label: '未生疑', color: '#819577' };
+  };
+  S.ambitionProgress = function (st) {
+    const cur = st.player.ambition || 0;
+    const total = BW.AMBITIONS.length - 1;
+    return Math.round((cur / Math.max(1, total)) * 100);
+  };
+  S.stageName = function (st) {
+    if (st.world.suppression?.active) return '奉诏平叛';
+    if (st.player.faction === 'player') return '自立·逐鹿';
+    if (st.story.flags.joined_liuzhen) return '六镇烽烟';
+    if (st.world.rebellionTriggered) return '边镇离乱';
+    if (st.court.liege) return '匹马入局';
+    if (S.totalTroops(st) > 0) return '初拥部曲';
+    const city = S.currentCity(st);
+    if (city && ['江东', '淮南', '荆襄', '巴蜀'].includes(city.region)) return '江左风尘';
+    return '边镇风尘';
+  };
+  S.chapterTitle = function (st) {
+    return S.stageName(st);
+  };
+  S.currentObjective = function (st) {
+    if (st.player.health <= 0) return '你已倒下，此局终了。';
+    if (!st.army.units.length) {
+      const city = S.currentCity(st);
+      return city && ['江东', '淮南', '荆襄', '巴蜀'].includes(city.region)
+        ? '在江左观风色，或募一队乡勇，先让自己不再孤身一人。'
+        : '在镇上观风色，或募一队乡勇，先让自己不再孤身一人。';
+    }
+    if (!st.court.liege) {
+      const city = S.currentCity(st);
+      return city && ['江东', '淮南', '荆襄', '巴蜀'].includes(city.region)
+        ? '择一主而事，或者在这江左乱世里自己挣一个出身。'
+        : '择一主而事，或者在这边镇乱世里自己挣一个出身。';
+    }
+    if (st.court.suspicion >= 65) return '主上已生疑心。是表忠、行贿，还是另寻出路？';
+    if (st.world.suppression?.active) {
+      const target = S.suppressionTarget(st);
+      return `平叛军务：${target ? '进剿' + target.name : '进剿贼军'}，已复 ${st.world.suppression.progress}/100。`;
+    }
+    if (S.territories(st).length === 0) return '借主上之势，取一城以为基业。';
+    if (!st.world.rebellionTriggered) return '六镇的火药味越来越重。整军、积粮，等风来。';
+    if (!st.world.suppression?.completedDay && S.canRequestSuppression(st).ok) return '朝廷已开平叛之科。请缨领兵，以军功换一个出身。';
+    return '六镇已乱，天下将变。你的下一步，可能决定此后十年的走向。';
+  };
+
+  S.serialize = function (st) {
+    return U.deepClone({ ...st, cityIndex: undefined });
+  };
+})();

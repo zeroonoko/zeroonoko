@@ -1,0 +1,37 @@
+# 构建与依赖
+build/
+dist/
+desktop/bin/
+desktop/obj/
+node_modules/
+.dotnet-home/
+.nuget-packages/
+.pnpm-home/
+.pnpm-cache/
+.npm-cache/
+.bundle-extract*/
+.build-web/
+
+# 运行时/测试数据
+userdata/
+startup.log
+.webview-data*/
+.tmp-edge*/
+*.webview-data/
+
+# 测试与开发产物
+shot-*.png
+log*.txt
+desktop-*.txt
+webview-*.log
+*.zip
+tmp-*.cjs
+audit-*.cjs
+test-*.cjs
+
+# 编辑器/系统
+.vs/
+.vscode/
+*.user
+Thumbs.db
+.DS_Store
