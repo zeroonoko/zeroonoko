@@ -319,6 +319,19 @@ function rebelSetup(st) {
     assert.ok(S.armorDefenseMultiplier(80) > S.armorDefenseMultiplier(20));
   });
 
+  await test('打开出击面板会揭示并允许进攻南梁边境', () => {
+    const st = newGame();
+    S.addUnit(st, { type: '步', size: 120, cityId: st.locationId, armor: 20 });
+    const revealed = S.revealFactionBorder(st);
+    assert.ok(revealed.length > 0);
+    const hanzhong = S.getCity(st, 'hanzhong');
+    assert.strictEqual(st.knownCities.includes('hanzhong'), true);
+    assert.strictEqual(S.isFactionBorderCity(st, 'hanzhong'), true);
+    const army = S.armyById(st, 'main');
+    assert.strictEqual(S.canArmyAttack(st, army, hanzhong).ok, true, S.canArmyAttack(st, army, hanzhong).reasons.join('；'));
+    assert.ok(S.armyAttackTargets(st, army).some((t) => t.city.id === 'hanzhong'));
+  });
+
   await test('行军与行商只能前往本势力控制范围的邻近城池', () => {
     const st = newGame();
     const home = S.getCity(st, st.locationId);

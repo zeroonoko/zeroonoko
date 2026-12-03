@@ -918,6 +918,14 @@
     return (BW.ROAD_ADJ[city.id] || []).some((e) => S.factionControlsCity(st, e.to));
   };
 
+  S.revealFactionBorder = function (st) {
+    const ids = st.cities
+      .filter((c) => S.isFactionBorderCity(st, c.id) && !st.knownCities.includes(c.id))
+      .map((c) => c.id);
+    if (ids.length) S.revealCities(st, ids, { silent: true });
+    return ids;
+  };
+
   S.controlsGrainRoute = function (st, fromId, toId) {
     const from = S.getCity(st, fromId);
     const to = S.getCity(st, toId);
