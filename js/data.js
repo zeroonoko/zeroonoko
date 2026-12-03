@@ -1462,6 +1462,13 @@
       c.province = c.region;
       return;
     }
+    // 军镇、关隘、牙帐不是郡县属城，不能因为邻近某个郡治就被并入该郡。
+    if (['镇', '关', '牙帐'].includes(c.level)) {
+      c.commandery = c.id;
+      c.commanderyName = c.name;
+      c.province = c.region;
+      return;
+    }
     if (!c.commandery) {
       let best = null;
       ADMIN_SEATS.forEach((s) => {

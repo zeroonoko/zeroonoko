@@ -239,6 +239,22 @@ function rebelSetup(st) {
     assert.ok(st.cities.length > 150, '扩充后的城市总数应明显增加');
   });
 
+  await test('盛乐治所只辖属县，不会把六镇与牙帐一并带走', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    const same = S.commanderyCities(st, 'shengle').map((c) => c.id);
+    assert.ok(same.includes('yangshan') && same.includes('guyang') && same.includes('chengle'));
+    assert.ok(!same.includes('wuchuan'));
+    assert.ok(!same.includes('baidao'));
+    assert.ok(!same.includes('rouan-camp'));
+    const seat = S.getCity(st, 'shengle');
+    seat.faction = 'player';
+    seat.governor = 'player';
+    const cascade = S.triggerCommanderySurrender(st, seat);
+    assert.ok(cascade);
+    assert.ok(!cascade.same.some((n) => ['武川镇', '白道', '柔然王庭', '高车牙帐'].includes(n)));
+  });
+
   await test('称王称帝可自定国号', () => {
     const st = newGame();
     st.player.faction = 'player';

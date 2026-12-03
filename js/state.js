@@ -336,6 +336,11 @@
         c.commanderyName = c.name;
         c.province = c.province || c.region;
       }
+      if (['镇', '关', '牙帐'].includes(c.level)) {
+        c.commandery = c.id;
+        c.commanderyName = c.name;
+        c.province = c.province || c.region;
+      }
     });
     const seats = st.cities.filter((c) => c.seat);
     st.cities.forEach((c) => {
