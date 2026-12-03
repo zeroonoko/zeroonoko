@@ -66,7 +66,8 @@ Windows 桌面壳支持 `BW_*` 环境变量。至少验收：
 | `battle` | 野战 |
 | `siegeencircle` | 围城 |
 | `armor` | 军府披甲率与部曲披甲显示 |
-| `campaignarmies` | 出征多军编组界面 |
+| `campaignarmies` | 各军分驻、独立主帅的出击面板 |
+| `campaignsiege` | 立即结算的出击战报 |
 | `kingdom` | 自立后的称王称帝面板 |
 | `dynasty` / `puppet` | 自定国号与奉迎傀儡皇帝面板 |
 | `commandery` | 州郡治所与属县归附面板 |

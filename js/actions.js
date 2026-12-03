@@ -37,10 +37,12 @@
     },
     attack: {
       id: 'attack', seal: '征', label: '出征', days: 0, category: '军务',
-      desc: '围攻邻近敌城，或以野战击溃来犯之敌。',
+      desc: '派出军队，攻击粮道相邻的敌城；交战立即结算。',
       can(st) {
         if (!st.army.units.length) return { ok: false, reason: '尚无部曲' };
-        if (A.attackTargets(st).length === 0) return { ok: false, reason: '附近暂无可攻城池' };
+        if (!S.armyList(st).some((a) => S.armyAttackTargets(st, a).length)) {
+          return { ok: false, reason: '没有军队控制着通往邻城的粮道' };
+        }
         return { ok: true };
       },
     },

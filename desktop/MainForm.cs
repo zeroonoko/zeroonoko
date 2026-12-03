@@ -603,7 +603,7 @@ public sealed class MainForm : Form
                     "BW.debug.start({name:'李敢',townId:'huaishuo',originId:'soldier',troops:300,join:'wei',skipIntro:true});" +
                     "var s=BW.state; BW.State.activateFaction(s,'liuzhen'); BW.State.setCityFaction(s,'woye','liuzhen'); BW.State.declareWar(s,'wei','liuzhen','测试'); BW.UI.openCampaign(s,BW.Actions.attackTargets(s));");
                 await Task.Delay(600);
-                await _web.ExecuteScriptAsync("document.querySelector('#campaign-force').value='100';document.querySelector('#campaign-force').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-target]')?.click();");
+                await _web.ExecuteScriptAsync("document.querySelector('[data-target]')?.click();");
                 await Task.Delay(1000);
             }
             else if (screen == "earlytask")
