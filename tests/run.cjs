@@ -418,7 +418,7 @@ function rebelSetup(st) {
     assert.strictEqual(det.generalId, null);
   });
 
-  await test('只能攻击粮道相邻的敌城，交战立即出结果', () => {
+  await test('可攻击本势力边境城市，但不能攻击未接壤的远方', () => {
     const st = newGame();
     st.player.faction = 'player';
     st.player.rank = 4;
@@ -432,10 +432,18 @@ function rebelSetup(st) {
     S.addUnit(st, { type: '步', size: 900, cityId: st.locationId, armor: 80 });
     const army = S.armyById(st, 'main');
     assert.strictEqual(S.canArmyAttack(st, army, target).ok, true);
-    const far = S.getCity(st, 'changan');
-    far.faction = 'wei';
+    const border = S.getCity(st, 'changan');
+    const gate = S.getCity(st, 'tongguan');
+    gate.faction = 'player';
+    gate.governor = 'player';
+    border.faction = 'liang';
     st.knownCities.push('changan');
-    assert.strictEqual(S.canArmyAttack(st, army, far).ok, false);
+    assert.strictEqual(S.canArmyAttack(st, army, border).ok, true, '边境城市即使远离军队驻地也应可攻');
+    const deep = st.cities.find((c) => !S.factionControlsCity(st, c.id) && !S.isNearFactionTerritory(st, c.id));
+    if (deep) {
+      st.knownCities.push(deep.id);
+      assert.strictEqual(S.canArmyAttack(st, army, deep).ok, false);
+    }
     const U = BW.Utils;
     const oldChance = U.chance;
     U.chance = () => true;
