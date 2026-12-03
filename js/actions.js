@@ -334,6 +334,19 @@
     await A.finish(st, 4, { reason: 'patrol', message: success ? '匪寨已破。' : '剿匪未成。', result });
   };
 
+  A.upgradeArmyArmor = async function (st) {
+    const result = S.upgradeArmyArmor(st);
+    if (!result.ok) {
+      BW.UI.toast(result.reason, 'warn');
+      return;
+    }
+    await A.finish(st, 5, {
+      reason: 'army',
+      message: `全军 ${result.troops} 人补甲完毕。`,
+    });
+    BW.UI.toast(`全军披甲率 +5%，耗银 ${result.cost} 两。`, 'success');
+  };
+
   A.upgradeArmor = async function (st, unitId) {
     const result = S.upgradeUnitArmor(st, unitId);
     if (!result.ok) {
@@ -647,14 +660,14 @@
       {
         id: 'farm', seal: '屯', label: '屯田', days: 8,
         desc: '开垦荒田、修渠引水，永久提高此城粮产。',
-        enabled: governed && cityHere && st.resources.silver >= 45 && city.grainOutput < city.population * 0.7,
-        reason: !governed ? '此城不在你治下' : !cityHere ? '须在此城' : st.resources.silver < 45 ? '需银 45 两' : '此城田亩已尽辟',
+        enabled: governed && cityHere && st.resources.silver >= 45 && city.grainOutput < S.maxFarmOutput(city),
+        reason: !governed ? '此城不在你治下' : !cityHere ? '须在此城' : st.resources.silver < 45 ? '需银 45 两' : `田亩已至上田上限（${U.fmtNum(S.maxFarmOutput(city))} 石/月）`,
       },
       {
         id: 'wall', seal: '城', label: '修城', days: 9,
         desc: '加固城垣、疏浚城濠，提高守城能力。',
-        enabled: governed && cityHere && st.resources.silver >= 55 && city.wall < 98,
-        reason: !governed ? '此城不在你治下' : !cityHere ? '须在此城' : st.resources.silver < 55 ? '需银 55 两' : '城防已固',
+        enabled: governed && cityHere && st.resources.silver >= 55 && city.wall < S.maxCityWall(city),
+        reason: !governed ? '此城不在你治下' : !cityHere ? '须在此城' : st.resources.silver < 55 ? '需银 55 两' : `城防已至上限（${S.maxCityWall(city)}）`,
       },
       {
         id: 'relief', seal: '赈', label: '赈济', days: 5,
@@ -707,16 +720,17 @@
         if (st.resources.silver < 45) return BW.UI.toast('需银 45 两。', 'warn');
         st.resources.silver -= 45;
         st.stats.moneySpent += 45;
-        const gain = Math.max(80, Math.round(city.grainOutput * 0.04));
-        city.grainOutput += gain;
+        const cap = S.maxFarmOutput(city);
+        const gain = Math.max(0, Math.min(cap - city.grainOutput, Math.max(80, Math.round(city.grainOutput * 0.04))));
+        city.grainOutput = Math.min(cap, city.grainOutput + gain);
         city.support = U.clamp(city.support + 3, 0, 100);
         S.adjustGentryRelation(st, city, 2);
         days = 8;
-        S.addLog(st, `【屯田】${city.name}新辟田亩，月产 +${gain} 石。`, 'city');
+        S.addLog(st, `【屯田】${city.name}新辟田亩，月产 +${gain} 石（上限 ${U.fmtNum(cap)}）。`, 'city');
         result = {
           seal: '屯', title: '开渠',
           text: `你征发民夫，在城外开挖沟渠。泥水没过脚踝，有人唱起河西旧调。八日后，渠成，荒田里第一次灌满了水。`,
-          lines: [`粮产 +${gain} 石/月`, '民心 +3', '耗银 45 两'],
+          lines: [`粮产 +${gain} 石/月 · 上限 ${U.fmtNum(cap)}`, '民心 +3', '耗银 45 两'],
         };
         break;
       }
@@ -724,14 +738,16 @@
         if (st.resources.silver < 55) return BW.UI.toast('需银 55 两。', 'warn');
         st.resources.silver -= 55;
         st.stats.moneySpent += 55;
-        city.wall = U.clamp(city.wall + 4, 0, 100);
+        const cap = S.maxCityWall(city);
+        const gain = Math.max(0, Math.min(4, cap - city.wall));
+        city.wall = Math.min(cap, city.wall + gain);
         city.support = U.clamp(city.support - 2, 0, 100);
         days = 9;
-        S.addLog(st, `【修城】${city.name}城垣加固，防御 +4。`, 'city');
+        S.addLog(st, `【修城】${city.name}城垣加固，防御 +${gain}（上限 ${cap}）。`, 'city');
         result = {
           seal: '城', title: '夯土',
           text: `你在城头加了女墙，又把坍了一角的东墙重新夯过。民夫轮班，夜里点着火把干。城墙高了四尺，民怨也多了几分。`,
-          lines: ['城防 +4', '民心 -2', '耗银 55 两'],
+          lines: [`城防 +${gain} · 上限 ${cap}`, '民心 -2', '耗银 55 两'],
         };
         break;
       }
@@ -870,7 +886,7 @@
         if (city) {
           city.support = U.clamp(city.support + 3, 0, 100);
           city.granary = Math.min(city.maxGranary, city.granary + Math.round(city.grainOutput * 0.5));
-          city.grainOutput += Math.round(city.grainOutput * 0.01);
+          city.grainOutput = Math.min(S.maxFarmOutput(city), city.grainOutput + Math.round(city.grainOutput * 0.01));
         }
         S.adjustUnitMorale(st, 1);
         title = '主上从谏';

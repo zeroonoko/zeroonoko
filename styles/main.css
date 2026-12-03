@@ -5072,3 +5072,29 @@ body.reduce-motion *::after {
     background: rgba(6,10,7,.42); pointer-events: none;
   }
 }
+
+/* 多城圣旨选择 */
+.edict-choice { cursor: pointer; }
+.edict-choice.is-selected { border-color: rgba(211,178,112,.75) !important; background: rgba(76,63,32,.28) !important; }
+.edict-choice.is-selected .join-tail { color: #e0c98e; }
+.edict-total { margin-right: auto; color: #b9a780; font-size: 11px; letter-spacing: .04em; }
+
+/* 全军披甲 */
+.armor-bulk-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 6px 0 2px; padding: 8px 9px; border: 1px solid rgba(183,155,101,.18);
+  background: rgba(22,29,20,.55); font-size: 10px; color: #a99b7f;
+}
+.armor-bulk-row .btn { flex: none; }
+.bulk-quote {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0;
+}
+.bulk-quote > div {
+  padding: 10px; border: 1px solid rgba(183,155,101,.2); background: rgba(14,20,14,.55);
+}
+.bulk-quote span { display: block; font-size: 9px; color: #8d8068; letter-spacing: .08em; }
+.bulk-quote b { display: block; margin-top: 5px; color: #d4bd8b; font-family: var(--serif); font-size: 16px; }
+
+.edict-choice { min-height: 64px; align-items: center; }
+.edict-choice .join-seal { width: 30px; height: 30px; }
+.edict-choice .join-copy b { font-size: 12px; }

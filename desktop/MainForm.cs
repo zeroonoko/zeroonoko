@@ -512,6 +512,22 @@ public sealed class MainForm : Form
                     "BW.debug.start({name:'李敢',townId:'huaishuo',originId:'soldier',join:'wei',skipIntro:true});" +
                     "var s=BW.state; s.resources.silver=500; s.resources.grain=200; BW.UI.openTrade(s);");
             }
+            else if (screen == "bulkarmor")
+            {
+                await _web.ExecuteScriptAsync(
+                    "BW.debug.start({name:'李敢',townId:'huaishuo',originId:'soldier',join:'wei',skipIntro:true});" +
+                    "var s=BW.state; s.player.rank=5; s.resources.silver=8000; BW.State.addUnit(s,{type:'步',size:500,cityId:s.locationId,armor:24}); BW.State.addUnit(s,{type:'骑',size:300,cityId:s.locationId,armor:31});" +
+                    "BW.UI.activeTab='army'; BW.UI.renderTabs(); BW.UI.refresh(); (async()=>{await new Promise(r=>setTimeout(r,300)); document.querySelector('[data-side-action=\"bulk-armor\"]')?.click();})();");
+                await Task.Delay(600);
+            }
+            else if (screen == "edictmulti")
+            {
+                await _web.ExecuteScriptAsync(
+                    "BW.debug.start({name:'李敢',townId:'huaishuo',originId:'soldier',join:'wei',skipIntro:true});" +
+                    "var s=BW.state; s.player.faction='player'; s.resources.silver=900; var c=s.cityIndex.luoyang; c.faction='player'; c.governor='player'; BW.State.installPuppet(s,'元钊','luoyang'); s.knownCities.push('woye','wuyuan','huaishuo','shuozhou');" +
+                    "BW.UI.activeTab='territory'; BW.UI.renderTabs(); BW.UI.refresh(); (async()=>{await new Promise(r=>setTimeout(r,300)); BW.UI.openEdict(s);})();");
+                await Task.Delay(700);
+            }
             else if (screen == "dynasty")
             {
                 await _web.ExecuteScriptAsync(
