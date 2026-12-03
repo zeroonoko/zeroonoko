@@ -5098,3 +5098,39 @@ body.reduce-motion *::after {
 .edict-choice { min-height: 64px; align-items: center; }
 .edict-choice .join-seal { width: 30px; height: 30px; }
 .edict-choice .join-copy b { font-size: 12px; }
+
+/* 各军分驻与立即交战 */
+.campaign-army-tabs {
+  display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; margin-bottom: 4px;
+  border-bottom: 1px solid rgba(183,155,101,.16);
+}
+.campaign-army-tab {
+  display: flex; align-items: center; gap: 7px; flex: 0 0 auto; min-width: 170px;
+  padding: 8px 9px; border: 1px solid rgba(183,155,101,.2); background: rgba(14,20,14,.5);
+  text-align: left; color: #b9a888;
+}
+.campaign-army-tab:hover { border-color: rgba(211,178,112,.55); }
+.campaign-army-tab.is-active { border-color: rgba(211,178,112,.8); background: rgba(66,56,31,.35); }
+.campaign-army-seal {
+  flex: none; display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center;
+  border: 1px solid rgba(196,159,92,.35); color: #d4b777; font-family: var(--kai); font-size: 14px;
+}
+.campaign-army-tab b { display: block; color: #d2bd93; font-family: var(--serif); font-size: 11px; font-weight: 500; }
+.campaign-army-tab small { display: block; margin-top: 3px; color: #8e8069; font-size: 8px; }
+.campaign-army-panel { min-height: 180px; }
+.campaign-army-head {
+  display: flex; align-items: baseline; gap: 8px; padding: 8px 2px 7px;
+  color: #8d7e66; font-size: 9px;
+}
+.campaign-army-head b { color: #d4bd8b; font-family: var(--serif); font-size: 13px; font-weight: 500; }
+.campaign-army-head em { margin-left: auto; color: #a38d6b; font-style: normal; }
+
+/* 立即结算战报 */
+.auto-battle-stats {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 14px;
+}
+.auto-battle-stats > div {
+  padding: 9px; border: 1px solid rgba(183,155,101,.18); background: rgba(14,20,14,.5);
+}
+.auto-battle-stats span { display: block; color: #8d8068; font-size: 8px; letter-spacing: .08em; }
+.auto-battle-stats b { display: block; margin-top: 4px; color: #d4bd8b; font-family: var(--serif); font-size: 13px; font-weight: 500; }

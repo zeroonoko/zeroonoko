@@ -662,6 +662,9 @@
     if (!city) return { ok: false, reason: '没有这座城。' };
     if (!st.knownCities.includes(city.id)) return { ok: false, reason: '尚未探明此城。' };
     const friendly = city.faction === st.player.faction || city.governor === 'player' || city.faction === 'player';
+    if (!friendly && !S.controlsGrainRoute(st, d.locationId, city.id)) {
+      return { ok: false, reason: '只能进攻粮道相邻的敌城；先控制道路与粮秣。' };
+    }
     const path = S.findPath(st, d.locationId, city.id);
     if (!path) return { ok: false, reason: '没有可走的道路。' };
     if (!friendly && !S.isAtWar(st, st.player.faction, city.faction)) {
@@ -746,6 +749,189 @@
 
   S.detachmentAt = function (st, cityId) {
     return (st.detachments || []).filter((d) => d.locationId === cityId && d.status !== '行军');
+  };
+
+  S.detachmentGeneral = function (st, d) {
+    if (!d || !d.generalId) return null;
+    return (st.generals || []).find((g) => g.id === d.generalId) || null;
+  };
+
+  S.assignDetachmentGeneral = function (st, detachmentId, generalId) {
+    const d = (st.detachments || []).find((x) => x.id === detachmentId);
+    if (!d) return { ok: false, reason: '找不到这支军队。' };
+    if (!generalId) {
+      d.generalId = null;
+      return { ok: true };
+    }
+    const general = (st.generals || []).find((g) => g.id === generalId);
+    if (!general) return { ok: false, reason: '军中无此将。' };
+    if (st.army.generalId === generalId) st.army.generalId = null;
+    (st.detachments || []).forEach((x) => {
+      if (x.id !== d.id && x.generalId === generalId) x.generalId = null;
+    });
+    d.generalId = generalId;
+    general.assignedTo = 'detachment';
+    return { ok: true, general };
+  };
+
+  S.armyList = function (st) {
+    const armies = [];
+    const mainGeneral = (st.generals || []).find((g) => g.id === st.army?.generalId) || null;
+    armies.push({
+      id: 'main',
+      kind: 'main',
+      name: st.army?.name || '主力',
+      units: st.army?.units || [],
+      generalId: st.army?.generalId || null,
+      general: mainGeneral,
+      locationId: st.locationId,
+      status: '驻守',
+    });
+    (st.detachments || []).forEach((d) => {
+      if (!(d.units || []).length) return;
+      armies.push({
+        id: d.id,
+        kind: 'detachment',
+        name: d.name,
+        units: d.units,
+        generalId: d.generalId || null,
+        general: S.detachmentGeneral(st, d),
+        locationId: d.locationId,
+        status: d.status,
+        detachment: d,
+      });
+    });
+    return armies;
+  };
+
+  S.armyById = function (st, armyId) {
+    return S.armyList(st).find((a) => a.id === armyId) || null;
+  };
+
+  S.armyFieldPower = function (st, army) {
+    if (!army || !(army.units || []).length) return 0;
+    const troops = army.units.reduce((n, u) => n + (u.size || 0), 0);
+    if (!troops) return 0;
+    const morale = army.units.reduce((n, u) => n + (u.morale || 0), 0) / army.units.length;
+    const armor = army.units.reduce((n, u) => n + (u.armor || 0) * (u.size || 0), 0) / troops;
+    const bonus = S.generalBonus(st, army.generalId);
+    return Math.round(troops * (0.62 + morale / 240) * (1 + bonus.attack + bonus.defense * 0.4)
+      * (1 + armor / 500));
+  };
+
+  S.controlsGrainRoute = function (st, fromId, toId) {
+    const from = S.getCity(st, fromId);
+    const to = S.getCity(st, toId);
+    if (!from || !to) return false;
+    if (!st.knownCities.includes(to.id)) return false;
+    if (from.faction !== st.player.faction && from.governor !== 'player') return false;
+    if (to.faction === st.player.faction || to.governor === 'player') return false;
+    if (from.siege) return false;
+    if ((from.granary || 0) <= 0 || S.citySupplyDays(from) <= 0) return false;
+    return (BW.ROAD_ADJ[from.id] || []).some((e) => e.to === to.id);
+  };
+
+  S.canArmyAttack = function (st, army, city) {
+    const reasons = [];
+    if (!army) reasons.push('没有这支军队');
+    else {
+      if (army.status === '行军') reasons.push('军队正在行军');
+      if (!(army.units || []).some((u) => u.size > 0)) reasons.push('这支军队已无兵');
+      const from = S.getCity(st, army.locationId);
+      if (!from) reasons.push('军队没有驻地');
+      else if (from.faction !== st.player.faction && from.governor !== 'player') reasons.push('驻地不在你治下');
+    }
+    if (!city) reasons.push('没有这座城');
+    else {
+      if (!st.knownCities.includes(city.id)) reasons.push('尚未探明此城');
+      if (city.faction === st.player.faction || city.governor === 'player') reasons.push('这是你自己的城池');
+      if (army && !S.controlsGrainRoute(st, army.locationId, city.id)) reasons.push('粮道未控，不能进攻此城');
+    }
+    return { ok: reasons.length === 0, reasons };
+  };
+
+  S.armyAttackTargets = function (st, army) {
+    if (!army) return [];
+    return (BW.ROAD_ADJ[army.locationId] || [])
+      .map((e) => S.getCity(st, e.to))
+      .filter((c) => c && S.canArmyAttack(st, army, c).ok)
+      .map((c) => ({
+        city: c,
+        defense: S.cityDefensePower(c),
+        supplyDays: S.citySupplyDays(c),
+        power: S.armyFieldPower(st, army),
+      }))
+      .sort((a, b) => a.defense - b.defense);
+  };
+
+  S.resolveArmyAttack = function (st, army, city) {
+    const check = S.canArmyAttack(st, army, city);
+    if (!check.ok) return { ok: false, reason: check.reasons.join('；') };
+    const isMain = army.kind === 'main';
+    const units = isMain ? st.army.units : army.detachment.units;
+    const troops = units.reduce((n, u) => n + (u.size || 0), 0);
+    const morale = units.reduce((n, u) => n + (u.morale || 0), 0) / Math.max(1, units.length);
+    const armor = units.reduce((n, u) => n + (u.armor || 0) * (u.size || 0), 0) / Math.max(1, troops);
+    const bonus = S.generalBonus(st, army.generalId);
+    const power = Math.max(1, Math.round(troops * (0.62 + morale / 240)
+      * (1 + bonus.attack + bonus.defense * 0.4) * (1 + armor / 500) * 1.02));
+    const defense = Math.max(1, S.cityDefensePower(city));
+    const ratio = power / defense;
+    const winChance = U.clamp(Math.round(12 + (ratio - 0.6) * 52), 8, 92);
+    const won = U.chance(winChance);
+    const lossPct = won ? U.rand(0.08, 0.2) : U.rand(0.2, 0.42);
+    let loss = Math.max(1, Math.round(troops * lossPct));
+    units.forEach((u) => {
+      if (loss <= 0) return;
+      const take = Math.min(u.size, loss);
+      u.size -= take;
+      loss -= take;
+    });
+    const survivors = units.filter((u) => u.size > 0);
+    if (isMain) st.army.units = survivors;
+    else army.detachment.units = survivors;
+    const oldFaction = city.faction;
+    let captured = null;
+    if (won) {
+      captured = S.captureCity(st, city.id, {
+        faction: st.player.faction,
+        governor: st.player.faction === 'player' ? 'player' : null,
+        sacked: false,
+        playerLed: false,
+      });
+      city.garrison = Math.max(120, city.garrison + Math.round(survivors.reduce((n, u) => n + u.size, 0) * 0.15));
+      if (isMain) {
+        st.locationId = city.id;
+        st.army.units = survivors;
+      } else {
+        army.detachment.locationId = city.id;
+        army.detachment.destinationId = null;
+        army.detachment.status = '驻守';
+      }
+    } else {
+      city.garrison = Math.max(80, Math.round(city.garrison * 0.94));
+      city.wall = U.clamp(city.wall - 1, 0, 100);
+      city.morale = U.clamp(city.morale + 4, 0, 100);
+      if (isMain) {
+        st.army.units = survivors;
+      } else {
+        army.detachment.units = survivors;
+        army.detachment.locationId = army.detachment.homeId || st.locationId;
+        army.detachment.destinationId = null;
+        army.detachment.status = survivors.length ? '败退' : '溃散';
+      }
+    }
+    const lossText = Math.round(troops * lossPct);
+    const text = won
+      ? `${army.name}在${city.name}城下击溃守军，${S.faction(st, oldFaction)?.name || oldFaction}的旗号被砍落。折损 ${lossText} 人，余部入城。`
+      : `${army.name}强攻${city.name}失利，折损 ${lossText} 人，${isMain ? '退回驻地' : `退回${S.getCity(st, army.detachment.locationId)?.name || '驻地'}`}。`;
+    S.addLog(st, `【交战】${text}`, won ? 'war' : 'danger');
+    S.addWorldLog(st, `【战报】${text}`);
+    return {
+      ok: true, won, city, army, power, defense, ratio, winChance,
+      loss: lossText, survivors: survivors.reduce((n, u) => n + u.size, 0),
+      text, cascade: captured?.commanderyCascade || null,
+    };
   };
 
   S.syncFactionState = function (st) {

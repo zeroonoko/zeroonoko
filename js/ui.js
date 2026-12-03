@@ -689,6 +689,7 @@
         if (id === 'install-puppet') { UI.openPuppet(st); return; }
         if (id === 'issue-edict') { UI.openEdict(st); return; }
         if (id === 'bulk-armor') { UI.openBulkArmor(st); return; }
+        if (id === 'det-general') { UI.openDetachmentGeneral(st, btn.dataset.detachmentId); return; }
         if (id === 'leave-lord') { UI.confirmLeaveLord(st); return; }
       });
     });
@@ -803,6 +804,7 @@
           return `<div class="detachment-row">
             <span class="detachment-seal">别</span>
             <span class="detachment-copy"><b>${esc(d.name)}</b><small>${g ? esc(g.name) + ' · ' : ''}${U.fmtInt(troops)} 人 · ${esc(S.getCity(st, d.locationId)?.name || '驻地')} · ${esc(d.status)}${d.status === '行军' ? `（${d.daysLeft} 日）` : ''}</small></span>
+            <button class="btn btn-text btn-sm" data-side-action="det-general" data-detachment-id="${d.id}">主帅</button>
             <button class="btn btn-text btn-sm" data-side-action="dispatch-detachment" data-detachment-id="${d.id}">调往</button>
           </div>`;
         }).join('')}</div>
@@ -922,7 +924,7 @@
       </section>` : ''}
       <section class="side-section city-actions">
         ${here ? '' : `<button class="btn btn-ghost btn-block" data-side-action="travel-city" data-city-id="${city.id}">行军至此</button>`}
-        ${canAttack ? `<button class="btn btn-danger btn-block" data-side-action="open-siege" data-city-id="${city.id}">围攻此城 <span>${atWar ? '已交战' : '将宣战'}</span></button>` : ''}
+        ${canAttack ? `<button class="btn btn-danger btn-block" data-side-action="open-siege" data-city-id="${city.id}">出击此城 <span>${atWar ? '已交战 · 立即结算' : '将宣战 · 立即结算'}</span></button>` : ''}
         ${!here && adjacent && enemy ? `<p class="action-hint">此城就在驿路尽头。先率军抵达，再图攻城。</p>` : ''}
         <button class="btn btn-text btn-block" data-side-action="focus-city" data-city-id="${city.id}">在舆图上定位</button>
       </section>`;
@@ -2161,126 +2163,153 @@
     });
   };
 
-  UI.openCampaign = function (st, targets) {
-    const opponent = targets[0]?.city?.faction;
-    const atWar = opponent ? S.isAtWar(st, st.player.faction, opponent) : false;
-    const detachments = (st.detachments || []).filter((d) => d.status !== '行军' && d.units.some((u) => u.size > 0));
-    const maxForce = S.totalTroops(st) + detachments.reduce((n, d) => n + d.units.reduce((m, u) => m + u.size, 0), 0);
-    const rows = targets.map((t) => {
-      const ratio = S.playerFieldPower(st, maxForce) / Math.max(1, t.defense);
-      const ratioWord = ratio >= 1.6 ? '我强' : ratio >= 0.9 ? '相当' : '敌强';
-      return `<button class="campaign-card" data-target="${t.city.id}" data-defense="${t.defense}">
-        <span class="campaign-seal" style="--faction:${S.faction(st, t.city.faction)?.color || '#aaa'}">${S.faction(st, t.city.faction)?.seal || '敌'}</span>
-        <span class="campaign-copy">
-          <b>${esc(t.city.name)} <small>${esc(t.city.level)} · ${esc(S.faction(st, t.city.faction)?.name || '')}</small></b>
-          <em>守军 ${U.fmtNum(t.city.garrison)} · 城防 ${Math.round(t.city.wall)} · 存粮 ${t.supplyDays} 日 · 士气 ${Math.round(t.city.morale)}</em>
-        </span>
-        <span class="campaign-ratio ${ratio >= 1.3 ? 'good' : ratio < 0.8 ? 'bad' : ''}">${ratioWord} <b>${U.round(ratio, 1)}</b></span>
-        <span class="campaign-arrow">›</span>
+﻿  UI.openCampaign = function (st) {
+    const armies = S.armyList(st).filter((a) => a.kind === 'main' || a.status !== '行军');
+    if (!armies.length) { UI.toast('没有可出击的军队。', 'warn'); return; }
+    const defaults = armies.find((a) => S.armyAttackTargets(st, a).length) || armies[0];
+    const armyButtons = armies.map((a) => {
+      const city = S.getCity(st, a.locationId);
+      const troops = (a.units || []).reduce((n, u) => n + u.size, 0);
+      return `<button class="campaign-army-tab" data-army-id="${a.id}">
+        <span class="campaign-army-seal">${a.kind === 'main' ? '主' : '别'}</span>
+        <span><b>${esc(a.name)}</b><small>${esc(city?.name || '驻地')} · ${esc(a.general?.name || '无主帅')} · ${U.fmtInt(troops)} 人</small></span>
       </button>`;
     }).join('');
     UI.openModal({
-      title: '何城可图',
-      kicker: '军 府 · 出 征',
+      title: '各军出击',
+      kicker: '军 府 · 一 战 定 局',
       seal: '征',
       size: 'lg',
-      body: `<p class="modal-lead">从此处出发，沿驿道相邻的敌城可以围攻。攻城不是一日之功：城中存粮、守军士气与你的兵力之比，决定他们是死守、野战还是开城。</p>
-        ${!atWar ? '<div class="war-warning"><b>尚未宣战</b><span>进攻敌城将立刻与对方势力进入交战状态。</span></div>' : ''}
-        <div class="campaign-force">
-          <label>出征兵力 <input id="campaign-force" type="number" min="1" max="${maxForce}" step="10" value="${maxForce}" inputmode="numeric"></label>
-          <span id="campaign-force-note">主力 ${U.fmtNum(S.totalTroops(st))} 人 · 可合别部</span>
-        </div>
-        <div class="campaign-armies">
-          <span class="campaign-armies-label">出征军队</span>
-          <label class="campaign-army-row locked"><input type="checkbox" checked disabled> <b>主力</b><em>${U.fmtNum(S.totalTroops(st))} 人</em><small>必出</small></label>
-          ${detachments.map((d) => `<label class="campaign-army-row"><input type="checkbox" data-campaign-det="${d.id}"> <b>${esc(d.name)}</b><em>${U.fmtNum(d.units.reduce((n, u) => n + u.size, 0))} 人</em><small>${esc(S.getCity(st, d.locationId)?.name || '驻地')} · 并入主力</small></label>`).join('')}
-          <p class="campaign-armies-note">可勾选一支或多支别部一同出征；出征期间并入主力，战后可重新分兵。</p>
-        </div>
-        <div class="campaign-list">${rows}</div>
-        <div class="campaign-factors">
-          <span>我方可战之力 <b id="campaign-power">${U.fmtNum(S.playerFieldPower(st, maxForce))}</b></span>
-          <span>军心 <b>${S.armyMorale(st)}</b></span>
-          <span>部曲 <b>${U.fmtNum(maxForce)}</b></span>
-          <span>军粮 <b>${U.fmtNum(st.resources.grain)} 石</b></span>
-        </div>`,
-      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">暂缓出兵</button></div>',
+      body: `<p class="modal-lead">各军分驻不同城池，各有主帅。只能攻击驻地粮道相邻的敌城；交战会立即结算，不再进入围城界面。</p>
+        <div class="campaign-army-tabs">${armyButtons}</div>
+        <div class="campaign-army-panel" data-army-panel></div>`,
+      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">按兵不动</button></div>',
       onMount: (layer) => {
-        const forceInput = layer.querySelector('#campaign-force');
-        const forceNote = layer.querySelector('#campaign-force-note');
-        const power = layer.querySelector('#campaign-power');
-        const getSelectedDetachments = () => [...layer.querySelectorAll('[data-campaign-det]:checked')].map((x) => x.dataset.campaignDet);
-        const getForce = () => U.clamp(Math.round(Number(forceInput?.value) || 0), 1, Math.max(1, maxForce));
-        let lastSelectedKey = '';
-        const update = () => {
-          const selected = getSelectedDetachments();
-          const selectedTroops = selected.reduce((sum, id) => {
-            const d = detachments.find((x) => x.id === id);
-            return sum + (d ? d.units.reduce((n, u) => n + u.size, 0) : 0);
-          }, 0);
-          const available = S.totalTroops(st) + selectedTroops;
-          const key = [...selected].sort().join(',');
-          if (forceInput) {
-            forceInput.max = String(Math.max(1, available));
-            if (key !== lastSelectedKey) {
-              lastSelectedKey = key;
-              forceInput.value = String(Math.max(1, available));
-            }
+        const panel = layer.querySelector('[data-army-panel]');
+        const render = (armyId) => {
+          const army = armies.find((a) => a.id === armyId) || defaults;
+          layer.querySelectorAll('[data-army-id]').forEach((b) => b.classList.toggle('is-active', b.dataset.armyId === army.id));
+          const city = S.getCity(st, army.locationId);
+          const targets = S.armyAttackTargets(st, army);
+          const commander = army.general ? `${army.general.name} · 统 ${army.general.command}` : '未设主帅';
+          const head = `<div class="campaign-army-head"><span>${esc(city?.name || '驻地')}</span><b>${esc(army.name)}</b><em>${esc(commander)}</em></div>`;
+          if (!targets.length) {
+            panel.innerHTML = `${head}<div class="side-empty compact"><h4>此军暂时无城可攻</h4><p>只能攻打驻地粮道相邻的敌城。先控制道路、保证城中有粮，或让此军移驻到前线。</p></div>`;
+            return;
           }
-          const force = Math.min(getForce(), Math.max(1, available));
-          if (forceInput) forceInput.value = String(force);
-          if (forceNote) forceNote.textContent = `主力 ${U.fmtNum(S.totalTroops(st))} 人 · 别部 ${selected.length} 支 ${U.fmtNum(selectedTroops)} 人`;
-          if (power) power.textContent = U.fmtNum(S.playerFieldPower(st, force));
-          layer.querySelectorAll('[data-target]').forEach((btn) => {
-            const defense = Number(btn.dataset.defense) || 1;
-            const ratio = S.playerFieldPower(st, force) / defense;
+          const rows = targets.map((t) => {
+            const ratio = t.power / Math.max(1, t.defense);
             const word = ratio >= 1.6 ? '我强' : ratio >= 0.9 ? '相当' : '敌强';
-            const el = btn.querySelector('.campaign-ratio');
-            if (el) {
-              el.classList.toggle('good', ratio >= 1.3);
-              el.classList.toggle('bad', ratio < 0.8);
-              el.innerHTML = `${word} <b>${U.round(ratio, 1)}</b>`;
-            }
+            return `<button class="campaign-card" data-target="${t.city.id}">
+              <span class="campaign-seal" style="--faction:${S.faction(st, t.city.faction)?.color || '#aaa'}">${S.faction(st, t.city.faction)?.seal || '敌'}</span>
+              <span class="campaign-copy"><b>${esc(t.city.name)} <small>${esc(t.city.level)} · ${esc(S.faction(st, t.city.faction)?.name || '')}</small></b>
+                <em>守军 ${U.fmtNum(t.city.garrison)} · 城防 ${Math.round(t.city.wall)} · 存粮 ${t.supplyDays} 日 · 士气 ${Math.round(t.city.morale)}</em></span>
+              <span class="campaign-ratio ${ratio >= 1.3 ? 'good' : ratio < 0.8 ? 'bad' : ''}">${word} <b>${U.round(ratio, 1)}</b></span>
+              <span class="campaign-arrow">›</span>
+            </button>`;
+          }).join('');
+          panel.innerHTML = `${head}<div class="campaign-list">${rows}</div><p class="campaign-armies-note">交战立即结算；胜则入城，败则折兵退回。</p>`;
+          panel.querySelectorAll('[data-target]').forEach((b) => {
+            b.addEventListener('click', () => UI.openCampaignFor(st, b.dataset.target, army.id));
           });
         };
-        forceInput?.addEventListener('input', update);
-        layer.querySelectorAll('[data-campaign-det]').forEach((cb) => cb.addEventListener('change', update));
-        update();
-        layer.querySelectorAll('[data-target]').forEach((btn) => {
-          btn.addEventListener('click', async () => {
-            await UI.openCampaignFor(st, btn.dataset.target, getForce(), getSelectedDetachments());
-          });
+        layer.querySelectorAll('[data-army-id]').forEach((b) => {
+          b.addEventListener('click', () => render(b.dataset.armyId));
         });
+        render(defaults.id);
       },
     });
   };
 
-  UI.openCampaignFor = async function (st, cityId, forceSize, detachmentIds = []) {
+  UI.openCampaignFor = async function (st, cityId, armyId) {
     const city = S.getCity(st, cityId);
     if (!city) return;
-    const totalBefore = S.allTroops(st);
-    if (!totalBefore) { UI.toast('没有部曲，不能攻城。', 'warn'); return; }
-    const selectedIds = (detachmentIds || []).filter((id) => (st.detachments || []).some((d) => d.id === id && d.status !== '行军'));
-    const force = U.clamp(Math.round(Number(forceSize) || totalBefore), 1, totalBefore);
-    if (city.faction === st.player.faction || city.governor === 'player') { UI.toast('这是你自己的城池。', 'warn'); return; }
+    const army = armyId
+      ? S.armyById(st, armyId)
+      : (S.armyList(st).find((a) => S.armyAttackTargets(st, a).some((t) => t.city.id === cityId)) || S.armyById(st, 'main'));
+    const check = S.canArmyAttack(st, army, city);
+    if (!check.ok) { UI.toast(check.reasons.join('；'), 'warn', 5200); return; }
     UI.closeModal();
     if (!S.isAtWar(st, st.player.faction, city.faction)) {
       const ok = await UI.confirm({
-        title: '兴兵',
-        text: `此战将向${S.faction(st, city.faction)?.name || '对方'}宣战，并可能把你的主上也卷进去。你将带 ${U.fmtNum(force)} 人出征，余部留守。确定要围攻${city.name}吗？`,
-        confirmText: '兴兵攻城',
+        title: '一战定局',
+        text: `${army.name}（${army.general?.name || '无主帅'}）将进攻粮道相邻的${city.name}。战斗会立即结算，胜则入城，败则折兵退回。确定开战吗？`,
+        confirmText: '开战',
         cancelText: '再等一等',
         danger: true,
-        seal: '兵',
+        seal: '战',
       });
       if (!ok) return;
       A.declareWarOn(st, city.faction);
     }
-    const merged = selectedIds.length ? S.mergeArmiesForCampaign(st, selectedIds) : { troops: 0 };
-    const total = S.totalTroops(st);
-    const forceNow = U.clamp(force + (merged.troops || 0), 1, Math.max(1, total));
+    const result = S.resolveArmyAttack(st, army, city);
+    if (!result.ok) { UI.toast(result.reason, 'warn'); return; }
     S.save(st);
     UI.refresh();
-    BW.Battle.openSiege(st, cityId, { forceSize: forceNow });
+    UI.showAutoBattleResult(result);
+  };
+
+  UI.showAutoBattleResult = function (result) {
+    if (!result) return;
+    const rows = [
+      ['折损', `${U.fmtNum(result.loss)} 人`],
+      ['余部', `${U.fmtNum(result.survivors)} 人`],
+      ['我方战力', U.fmtNum(result.power)],
+      ['守军战力', U.fmtNum(result.defense)],
+      ['胜算', `${result.winChance}%`],
+      ['治下城池', `${S.territories(BW.state).length} 座`],
+    ];
+    if (result.cascade) {
+      rows.push(['州郡属县', `${result.cascade.same.length} 座归附`]);
+      const joined = result.cascade.neighbors.filter((n) => n.toPlayer).length;
+      if (joined) rows.push(['邻郡来降', `${joined} 座`]);
+    }
+    UI.openModal({
+      title: result.won ? '克城' : '败退',
+      kicker: result.won ? '战 报 · 入 城' : '战 报 · 退 兵',
+      seal: result.won ? '胜' : '败',
+      size: 'md',
+      body: `<p class="modal-lead">${esc(result.text)}</p>
+        <div class="auto-battle-stats">${rows.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>`,
+      footer: '<div class="modal-actions"><button class="btn btn-primary" data-modal-close="1">回军府</button></div>',
+    });
+  };
+
+  UI.openDetachmentGeneral = function (st, detachmentId) {
+    const d = (st.detachments || []).find((x) => x.id === detachmentId);
+    if (!d) { UI.toast('找不到这支军队。', 'warn'); return; }
+    const current = S.detachmentGeneral(st, d);
+    const options = (st.generals || []).map((g) => {
+      const assignedMain = st.army.generalId === g.id;
+      const assignedOther = (st.detachments || []).some((x) => x.id !== d.id && x.generalId === g.id);
+      const busy = assignedMain || assignedOther;
+      return `<option value="${g.id}" ${g.id === d.generalId ? 'selected' : ''} ${busy ? 'disabled' : ''}>${esc(g.name)} · 统 ${g.command}${assignedMain ? '（主力主帅）' : assignedOther ? '（他已领兵）' : ''}</option>`;
+    }).join('');
+    UI.openModal({
+      title: '任命别部主帅',
+      kicker: '各 军 · 各 有 主 帅',
+      seal: '将',
+      size: 'md',
+      body: `<p class="modal-lead">${esc(d.name)}驻于${esc(S.getCity(st, d.locationId)?.name || '驻地')}，可单独任命主帅。各军主帅互不兼任。</p>
+        <div class="field-block"><span class="field-label">别部主帅</span>
+          <select id="det-general-select" class="name-input" style="height:48px;font-size:14px">
+            <option value="">不设主帅</option>${options}
+          </select>
+          <p class="field-note">${current ? `现任：${esc(current.name)}` : '现任：无'}；无主帅的军队仍可出战，但无统率增益。</p>
+        </div>`,
+      footer: `<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-det-general-confirm="1">任命</button></div>`,
+      onMount: (layer) => {
+        layer.querySelector('[data-det-general-confirm]')?.addEventListener('click', () => {
+          const generalId = layer.querySelector('#det-general-select')?.value || null;
+          const r = S.assignDetachmentGeneral(st, d.id, generalId);
+          if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
+          S.save(st);
+          UI.closeModal();
+          UI.refresh();
+          UI.toast(generalId ? '别部主帅已任命。' : '已撤去别部主帅。', 'success');
+        });
+      },
+    });
   };
 
   UI.openUnitDetail = function (unitId) {
@@ -2943,7 +2972,7 @@
           </div>
           <p class="settings-note">存档保存在本机，不上传。重开一局会删除当前存档。</p>
         </div>
-        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.22</div>`,
+        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.23</div>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-setting-apply="1">保存设置</button></div>',
       onMount: (layer) => {
         let mode = s.aiMode;
@@ -3034,8 +3063,8 @@
           <section><span class="help-num">一</span><h4>从一个人开始</h4><p>你起初只是六镇戍卒或江左士人。先募兵、巡边或跑一趟商路，攒出第一支部曲和第一笔银粮。没有部曲，就没有攻城与自立的资格。募兵人数可以直接输入任意数字，受官身统兵上限限制；耗银耗粮按实际成军人数结算。</p></section>
           <section><span class="help-num">二</span><h4>粮、钱、忠心</h4><p>每月自动发军饷、吃军粮。缺饷会掉忠心与士气；忠心低到一定程度，部曲会在夜里逃散或哗变。所在城池可入粮市：按当月市价买粮或卖粮，买卖会改变城中仓廪与守军可支天数。行商时可自定随行人数：人多降风险，但每人要付工钱。每个地区的匪寨有固定股数，剿尽后不会无限再生；剿匪需要部曲与时间。整编俘虏会得到一队低忠心的兵，打散则更稳但少人。</p></section>
           <section><span class="help-num">三</span><h4>投主与猜疑</h4><p>投效一方可得官职与初始部曲，参与朝堂。在任时不能再投他人；辞官去职后可重新择主，但自立之后便不再以臣属身份投人。军功、兵权与自立倾向都会让主上猜疑。上策不一定是继续立功，行贿、表忠、献城、或者先下手为强，都能活命。</p></section>
-          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战法有突击、齐射、固守、诈败、鼓阵、死战和招降。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。</p></section>
-          <section><span class="help-num">五</span><h4>围城与存粮</h4><p>每座城都有存粮与每日消耗。围困、断粮道会耗尽守军仓廪；粮尽后守军要么开城野战，要么投降。守城方也有存粮，你围城时自己的军粮同样在减少。围城期间如果出征部队被打残，留守部曲仍在，可以撤围休整后再来。</p></section>
+          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战法有突击、齐射、固守、诈败、鼓阵、死战和招降。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。主力与别部可在不同城池驻军、各设主帅；出击时选择具体军队，只能攻击驻地粮道相邻的敌城，交战立即结算胜负与折损。</p></section>
+          <section><span class="help-num">五</span><h4>各军、粮道与立即交战</h4><p>主力与别部可以在不同城池驻军，每支军队可单独任命主帅。出击时先选军队，只能攻击其驻地粮道相邻的敌城；城中无粮或道路被围便不能出击。交战不再进入围城界面，而是立即结算胜负、折损、入城与州郡归附。</p></section>
           <section><span class="help-num">六</span><h4>劝降与许诺</h4><p>劝降看兵力对比、守军士气、存粮、势力大小、你的声望、许诺的赏赐与诈术。许了重赏却不兑现，天下人会记住；诈降一旦被识破，守军反而同仇敌忾。</p></section>
           <section><span class="help-num">七</span><h4>水攻与天时</h4><p>只有临水、低洼、正值汛期或暴雨的城池才能水攻。先筑堰蓄水，再决堤灌城；城墙、仓廪、士气与人口都会受损。水攻不分军民，也会让你失去民心。</p></section>
           <section><span class="help-num">八</span><h4>舆图会随剧情展开</h4><p>舆图只显示你已探明或当前阶段的城池。城池按州、郡、县、镇、关、牙帐分级；颜色是势力，金线是你的粮道，红叉是交战。点击城池可看人口、世家、青壮、粮产、存粮与驿路。</p></section>

@@ -319,6 +319,54 @@ function rebelSetup(st) {
     assert.ok(S.armorDefenseMultiplier(80) > S.armorDefenseMultiplier(20));
   });
 
+  await test('各军有独立驻地与主帅，别部可换将', () => {
+    const st = newGame();
+    st.player.rank = 4;
+    S.addUnit(st, { type: '步', size: 300, cityId: st.locationId, armor: 30 });
+    const g = S.addGeneral(st).general;
+    const split = S.splitArmy(st, 100, { generalId: g.id });
+    assert.strictEqual(split.ok, true);
+    const det = split.detachment;
+    assert.strictEqual(det.generalId, g.id);
+    assert.strictEqual(det.locationId, st.locationId);
+    const list = S.armyList(st);
+    assert.strictEqual(list.length, 2);
+    assert.ok(list.some((a) => a.kind === 'main'));
+    const detArmy = list.find((a) => a.kind === 'detachment');
+    assert.ok(detArmy.general && detArmy.general.id === g.id);
+    assert.strictEqual(S.assignDetachmentGeneral(st, det.id, null).ok, true);
+    assert.strictEqual(det.generalId, null);
+  });
+
+  await test('只能攻击粮道相邻的敌城，交战立即出结果', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    st.player.rank = 4;
+    const source = S.getCity(st, st.locationId);
+    source.faction = 'player';
+    source.governor = 'player';
+    const target = S.getCity(st, 'woye');
+    target.faction = 'wei';
+    target.garrison = 150;
+    target.wall = 25;
+    S.addUnit(st, { type: '步', size: 900, cityId: st.locationId, armor: 80 });
+    const army = S.armyById(st, 'main');
+    assert.strictEqual(S.canArmyAttack(st, army, target).ok, true);
+    const far = S.getCity(st, 'changan');
+    far.faction = 'wei';
+    st.knownCities.push('changan');
+    assert.strictEqual(S.canArmyAttack(st, army, far).ok, false);
+    const U = BW.Utils;
+    const oldChance = U.chance;
+    U.chance = () => true;
+    const result = S.resolveArmyAttack(st, army, target);
+    U.chance = oldChance;
+    assert.strictEqual(result.ok, true, result.reason);
+    assert.strictEqual(result.won, true);
+    assert.strictEqual(target.faction, 'player');
+    assert.strictEqual(st.locationId, 'woye');
+  });
+
   await test('全军可一次补甲，费用随人数增加', () => {
     const st = newGame();
     st.player.rank = 4;

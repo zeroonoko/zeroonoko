@@ -2301,12 +2301,12 @@
   /* 外部调用                                                           */
   /* ------------------------------------------------------------------ */
   B.openCampaignMenu = function (st) {
-    const targets = BW.Actions.attackTargets(st);
-    if (!targets.length) {
-      if (BW.UI) BW.UI.toast('附近没有可攻的敌城。先沿驿道行军靠近。', 'warn');
+    const hasTargets = BW.State.armyList(st).some((army) => BW.State.armyAttackTargets(st, army).length);
+    if (!hasTargets) {
+      if (BW.UI) BW.UI.toast('没有军队控制着通往邻城的粮道。先驻军、控路，再图进攻。', 'warn');
       return;
     }
-    if (BW.UI) BW.UI.openCampaign(st, targets);
+    if (BW.UI) BW.UI.openCampaign(st);
   };
 
   B.closeAll = function () {

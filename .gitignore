@@ -35,3 +35,5 @@ test-*.cjs
 *.user
 Thumbs.db
 .DS_Store
+tmp-*
+

@@ -14,7 +14,7 @@ if (typeof globalThis.pogglo === 'undefined') {
   'use strict';
   const BW = (window.BW = window.BW || {});
   BW.BUILD = {
-    version: '0.22.0',
+    version: '0.23.0',
     channel: 'dev',
     build: 'local',
     date: '2026-12-01',
