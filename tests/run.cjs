@@ -319,6 +319,77 @@ function rebelSetup(st) {
     assert.ok(S.armorDefenseMultiplier(80) > S.armorDefenseMultiplier(20));
   });
 
+  await test('全军可一次补甲，费用随人数增加', () => {
+    const st = newGame();
+    st.player.rank = 4;
+    st.resources.silver = 4000;
+    S.addUnit(st, { type: '步', size: 100, cityId: st.locationId, armor: 20 });
+    S.addUnit(st, { type: '步', size: 400, cityId: st.locationId, armor: 20 });
+    const quote = S.armyArmorUpgradeQuote(st);
+    assert.strictEqual(quote.ok, true);
+    assert.strictEqual(quote.troops, 500);
+    assert.ok(quote.cost > S.armorUpgradeCost(st.army.units[0]));
+    const before = st.army.units.map((u) => u.armor);
+    const r = S.upgradeArmyArmor(st);
+    assert.strictEqual(r.ok, true, r.reason);
+    assert.strictEqual(st.army.units[0].armor, before[0] + 5);
+    assert.strictEqual(st.army.units[1].armor, before[1] + 5);
+    assert.ok(st.resources.silver < 4000);
+  });
+
+  await test('有傀儡皇帝时可一次对多城下诏', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    st.player.fame = 20;
+    st.resources.silver = 500;
+    const luoyang = S.getCity(st, 'luoyang');
+    luoyang.faction = 'player';
+    luoyang.governor = 'player';
+    S.installPuppet(st, '元钊', 'luoyang');
+    st.knownCities.push('woye', 'wuyuan');
+    const r = S.issueEdicts(st, ['woye', 'wuyuan']);
+    assert.strictEqual(r.ok, true, r.reason);
+    assert.strictEqual(r.count, 2);
+    assert.strictEqual(r.cost, 80);
+    assert.strictEqual(r.results.length, 2);
+    assert.strictEqual(st.world.puppetEmperor.edicts, 2);
+  });
+
+  await test('占据建康可奉梁帝并下诏', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    st.resources.silver = 500;
+    const jiankang = S.getCity(st, 'jiankang');
+    jiankang.faction = 'player';
+    jiankang.governor = 'player';
+    const r = S.installPuppet(st, '萧纲', 'jiankang');
+    assert.strictEqual(r.ok, true, r.reason);
+    assert.strictEqual(st.world.puppetEmperor.realm, 'liang');
+    assert.strictEqual(st.world.puppetEmperor.seatId, 'jiankang');
+    st.world.wars.push(['player', 'liang']);
+    assert.strictEqual(S.isAtWar(st, 'player', 'liang'), false);
+    st.knownCities.push('wujun');
+    assert.strictEqual(S.canIssueEdict(st, 'wujun').ok, true, S.canIssueEdict(st, 'wujun').reasons.join('；'));
+  });
+
+  await test('屯田与修城有明确上限', () => {
+    const st = newGame();
+    const city = S.getCity(st, 'luoyang');
+    city.faction = 'player';
+    city.governor = 'player';
+    st.locationId = city.id;
+    const farmCap = S.maxFarmOutput(city);
+    const wallCap = S.maxCityWall(city);
+    assert.ok(farmCap > 0 && wallCap > 0);
+    city.grainOutput = farmCap;
+    city.wall = wallCap;
+    assert.strictEqual(city.grainOutput < S.maxFarmOutput(city), false);
+    assert.strictEqual(city.wall < S.maxCityWall(city), false);
+    assert.ok(S.maxFarmOutput(city) >= 100);
+    assert.ok(S.maxCityWall(city) >= 80);
+    assert.ok(S.territoryAdminBonus(st) >= 0);
+  });
+
   await test('募兵可按自定义人数成军', () => {
     const st = newGame();
     const before = S.totalTroops(st);

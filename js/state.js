@@ -409,6 +409,24 @@
     return U.clamp(0.7 + blended / 200, 0.45, 1.3);
   };
 
+  S.maxFarmOutput = function (city) {
+    if (!city) return 0;
+    return Math.max(100, Math.round((city.population || 0) * 0.7));
+  };
+
+  S.maxCityWall = function (city) {
+    if (!city) return 0;
+    const caps = { 县: 84, 镇: 86, 关: 88, 郡: 92, 州: 96, 都: 99, 牙帐: 80 };
+    return caps[city.level] || 90;
+  };
+
+  S.clampCityDevelopment = function (city) {
+    if (!city) return city;
+    city.grainOutput = Math.min(city.grainOutput, S.maxFarmOutput(city));
+    city.wall = Math.min(city.wall, S.maxCityWall(city));
+    return city;
+  };
+
   S.adjustGentryRelation = function (st, city, amount) {
     if (!city) return;
     city.gentryRelation = U.clamp((city.gentryRelation || 0) + amount, -100, 100);
@@ -1020,7 +1038,7 @@
   };
   S.armorUpgradeCost = function (unit) {
     if (!unit) return 0;
-    return Math.max(10, Math.round(14 + (unit.armor || 0) * 0.55));
+    return Math.max(12, Math.round((unit.size || 0) * 0.8 + (unit.armor || 0) * 0.4));
   };
 
   S.isWeiBloc = function (st, factionId) {
@@ -1030,8 +1048,41 @@
     return !!(faction && (faction.culture === 'wei' || factionId.startsWith('league_')));
   };
 
+  S.isLiangBloc = function (st, factionId) {
+    if (!factionId) return false;
+    if (factionId === 'liang') return true;
+    const faction = st.factions?.[factionId];
+    return !!(faction && (faction.culture === 'liang' || factionId.startsWith('league_liang')));
+  };
+
   S.puppetActive = function (st) {
     return !!(st.world?.puppetEmperor?.active && !st.world.puppetEmperor.broken);
+  };
+
+  S.puppetRealm = function (st) {
+    return st.world?.puppetEmperor?.realm || 'wei';
+  };
+
+  S.puppetRealmLabel = function (st) {
+    return S.puppetRealm(st) === 'liang' ? '梁' : '魏';
+  };
+
+  S.isPuppetBloc = function (st, factionId) {
+    return S.puppetRealm(st) === 'liang' ? S.isLiangBloc(st, factionId) : S.isWeiBloc(st, factionId);
+  };
+
+  S.isBlocForRealm = function (st, realm, factionId) {
+    return realm === 'liang' ? S.isLiangBloc(st, factionId) : S.isWeiBloc(st, factionId);
+  };
+
+  S.availablePuppetSeats = function (st) {
+    return [
+      { id: 'luoyang', name: '洛阳', realm: 'wei', label: '北魏', names: ['元氏宗室', '元钊', '元子攸', '元修'] },
+      { id: 'jiankang', name: '建康', realm: 'liang', label: '梁', names: ['萧氏宗室', '萧纲', '萧绎', '萧纪'] },
+    ].filter((seat) => {
+      const city = S.getCity(st, seat.id);
+      return city && (city.faction === 'player' || city.governor === 'player');
+    });
   };
 
   S.canInstallPuppet = function (st) {
@@ -1039,33 +1090,40 @@
     if (st.player.faction !== 'player') reasons.push('须先据城自立');
     if (st.player.empire) reasons.push('你已称帝，无须再立傀儡');
     if (S.puppetActive(st)) reasons.push('你已奉傀儡皇帝');
-    const luoyang = S.getCity(st, 'luoyang');
-    if (!luoyang || (luoyang.faction !== 'player' && luoyang.governor !== 'player')) reasons.push('须先占据洛阳');
-    return { ok: reasons.length === 0, reasons };
+    const seats = S.availablePuppetSeats(st);
+    if (!seats.length) reasons.push('须先占据洛阳或建康');
+    return { ok: reasons.length === 0, reasons, seats };
   };
 
-  S.installPuppet = function (st, puppetName) {
+  S.installPuppet = function (st, puppetName, seatId) {
     const check = S.canInstallPuppet(st);
     if (!check.ok) return { ok: false, reason: check.reasons.join('；') };
-    const name = S.normalizeDynastyName(puppetName, '元氏宗室');
+    const seat = check.seats.find((s) => s.id === seatId) || check.seats[0];
+    if (!seat) return { ok: false, reason: '须先占据洛阳或建康' };
+    const fallbackName = seat.realm === 'liang' ? '萧氏宗室' : '元氏宗室';
+    const name = S.normalizeDynastyName(puppetName, fallbackName);
     st.world.puppetEmperor = {
       active: true,
       broken: false,
       name,
+      seatId: seat.id,
+      seatName: seat.name,
+      realm: seat.realm,
+      realmLabel: seat.label,
       installedDay: S.dayIndex(st),
       edicts: 0,
       lastEdictDay: -999,
     };
     st.world.wars = (st.world.wars || []).filter((w) => {
-      const playerVsWei = (w[0] === 'player' && S.isWeiBloc(st, w[1]))
-        || (w[1] === 'player' && S.isWeiBloc(st, w[0]));
-      return !playerVsWei;
+      const playerVsBloc = (w[0] === 'player' && S.isBlocForRealm(st, seat.realm, w[1]))
+        || (w[1] === 'player' && S.isBlocForRealm(st, seat.realm, w[0]));
+      return !playerVsBloc;
     });
-    S.addLog(st, `【奉迎】你在洛阳奉${name}为帝，以天子名义号令北魏旧臣。`, 'major');
-    S.addChronicle(st, `${st.player.name}奉${name}为傀儡皇帝，据洛阳。`, 'puppet');
-    S.addWorldLog(st, `【奉迎】${st.player.name}在洛阳奉${name}为帝，北魏旧臣暂息兵戈。`);
+    S.addLog(st, `【奉迎】你在${seat.name}奉${name}为帝，以${seat.label}天子名义号令旧臣。`, 'major');
+    S.addChronicle(st, `${st.player.name}奉${name}为傀儡皇帝，据${seat.name}。`, 'puppet');
+    S.addWorldLog(st, `【奉迎】${st.player.name}在${seat.name}奉${name}为帝，${seat.label}旧臣暂息兵戈。`);
     S.updateAmbition(st);
-    return { ok: true, name };
+    return { ok: true, name, seatId: seat.id, realm: seat.realm };
   };
 
   S.canIssueEdict = function (st, cityId) {
@@ -1074,7 +1132,7 @@
     const city = S.getCity(st, cityId);
     if (!city) reasons.push('没有这座城');
     else {
-      if (!S.isWeiBloc(st, city.faction)) reasons.push('此城不奉北魏正朔');
+      if (!S.isPuppetBloc(st, city.faction)) reasons.push(`此城不奉${S.puppetRealmLabel(st)}正朔`);
       if (city.faction === 'player' || city.governor === 'player') reasons.push('此城已在你治下');
       if (!st.knownCities.includes(city.id)) reasons.push('尚未探明此城');
     }
@@ -1102,7 +1160,7 @@
         id: 'anti_puppet', name: '讨逆军', short: '讨', seal: '讨',
         color: '#b84c3c', deep: '#6d2d24', capital: city.id,
         ruler: '讨逆诸将', liege: '讨逆诸将', court: '讨逆军大营',
-        desc: '不愿奉傀儡皇帝的北魏旧将，拥兵讨伐挟天子者。',
+        desc: '不愿奉傀儡天子的旧将，拥兵讨伐挟天子者。',
         starter: '讨逆军', join: { rank: 2, troops: 420, silver: 40, grain: 35, unitType: '步', title: '讨逆司马', minFame: 10 },
         hidden: false, active: true, culture: 'rebel',
       };
@@ -1113,48 +1171,79 @@
     return faction;
   };
 
-  S.issueEdict = function (st, cityId) {
-    const check = S.canIssueEdict(st, cityId);
-    if (!check.ok) return { ok: false, reason: check.reasons.join('；') };
-    const city = check.city;
-    const chance = S.edictChance(st, city);
-    st.resources.silver -= 40;
-    st.stats.moneySpent += 40;
-    st.world.puppetEmperor.edicts = (st.world.puppetEmperor.edicts || 0) + 1;
+  S.issueEdicts = function (st, cityIds) {
+    const ids = [...new Set((cityIds || []).filter(Boolean))];
+    if (!ids.length) return { ok: false, reason: '未选择要下诏的城池。' };
+    const firstCheck = S.canIssueEdict(st, ids[0]);
+    if (!firstCheck.ok) return { ok: false, reason: firstCheck.reasons.join('；') };
+    const checks = ids.map((id) => S.canIssueEdict(st, id));
+    const bad = checks.find((c) => !c.ok);
+    if (bad) return { ok: false, reason: bad.reasons.join('；') };
+    const cost = ids.length * 40;
+    if (st.resources.silver < cost) return { ok: false, reason: `一次下诏 ${ids.length} 城需银 ${cost} 两。` };
+    st.resources.silver -= cost;
+    st.stats.moneySpent += cost;
+    st.world.puppetEmperor.edicts = (st.world.puppetEmperor.edicts || 0) + ids.length;
     st.world.puppetEmperor.lastEdictDay = S.dayIndex(st);
-    const success = U.chance(chance);
-    let rebel = null;
-    if (success) {
-      S.setCityFaction(st, city.id, 'player');
-      city.governor = 'player';
-      city.support = U.clamp(city.support + 4, 0, 100);
-      city.morale = U.clamp(city.morale + 3, 0, 100);
-      if (city.seat) S.triggerCommanderySurrender(st, city);
-      S.addLog(st, `【圣旨】${city.name}奉诏归顺，开城迎入王师。`, 'major');
-      S.addChronicle(st, `${city.name}奉傀儡天子诏归顺。`, 'edict');
-      S.addWorldLog(st, `【圣旨】${city.name}奉诏归顺${st.player.name}。`);
-    } else {
-      city.support = U.clamp(city.support - 4, 0, 100);
-      city.morale = U.clamp(city.morale + 5, 0, 100);
-      S.addLog(st, `【圣旨】${city.name}守将斥诏书为伪，闭门拒命。`, 'danger');
-      S.addWorldLog(st, `【抗旨】${city.name}拒奉${st.world.puppetEmperor.name}诏书。`);
-    }
+    const results = [];
+    ids.forEach((cityId) => {
+      const city = S.getCity(st, cityId);
+      if (!city) return;
+      const chance = S.edictChance(st, city);
+      const success = U.chance(chance);
+      if (success) {
+        S.setCityFaction(st, city.id, 'player');
+        city.governor = 'player';
+        city.support = U.clamp(city.support + 4, 0, 100);
+        city.morale = U.clamp(city.morale + 3, 0, 100);
+        if (city.seat) S.triggerCommanderySurrender(st, city);
+        S.addLog(st, `【圣旨】${city.name}奉诏归顺，开城迎入王师。`, 'major');
+        S.addChronicle(st, `${city.name}奉傀儡天子诏归顺。`, 'edict');
+        S.addWorldLog(st, `【圣旨】${city.name}奉诏归顺${st.player.name}。`);
+      } else {
+        city.support = U.clamp(city.support - 4, 0, 100);
+        city.morale = U.clamp(city.morale + 5, 0, 100);
+        S.addLog(st, `【圣旨】${city.name}守将斥诏书为伪，闭门拒命。`, 'danger');
+        S.addWorldLog(st, `【抗旨】${city.name}拒奉${st.world.puppetEmperor.name}诏书。`);
+      }
+      results.push({ city, chance, success });
+    });
     // 挟天子以令诸侯，也会逼反不愿奉诏的旧将。
-    const rebelPool = st.cities.filter((c) => c.id !== city.id
-      && S.isWeiBloc(st, c.faction)
+    const rebels = [];
+    const rebelPool = st.cities.filter((c) => !ids.includes(c.id)
+      && S.isPuppetBloc(st, c.faction)
       && c.faction !== 'player'
       && c.governor !== 'player');
-    if (rebelPool.length) {
-      rebel = U.weightedPick(rebelPool, (c) => (c.support < 45 ? 2.2 : 1));
+    const rebelCount = Math.min(2, 1 + Math.floor((ids.length - 1) / 3));
+    for (let i = 0; i < rebelCount && rebelPool.length; i++) {
+      const rebel = U.weightedPick(rebelPool, (c) => (c.support < 45 ? 2.2 : 1));
+      const idx = rebelPool.findIndex((c) => c.id === rebel.id);
+      if (idx >= 0) rebelPool.splice(idx, 1);
       const faction = S.ensureAntiPuppetFaction(st, rebel);
       S.setCityFaction(st, rebel.id, faction.id);
       rebel.garrison = Math.max(600, Math.round(rebel.garrison * 0.9 + 250));
       rebel.morale = U.clamp(rebel.morale + 5, 0, 100);
       S.declareWar(st, faction.id, 'player', `${faction.name}以讨伐挟天子者为名，与${st.player.name}开战。`);
       S.addLog(st, `【逼反】${rebel.name}守将拒奉伪诏，拥兵自立为讨逆军。`, 'danger');
-      S.addWorldLog(st, `【讨逆】${rebel.name}举兵讨伐${st.player.name}，北方旧将观望。`);
+      S.addWorldLog(st, `【讨逆】${rebel.name}举兵讨伐${st.player.name}，旧将观望。`);
+      rebels.push(rebel);
     }
-    return { ok: true, success, chance, city, rebel };
+    return { ok: true, results, rebels, cost, count: ids.length };
+  };
+
+  S.issueEdict = function (st, cityId) {
+    const batch = S.issueEdicts(st, [cityId]);
+    if (!batch.ok) return batch;
+    const first = batch.results[0] || {};
+    return {
+      ok: true,
+      success: !!first.success,
+      chance: first.chance || 0,
+      city: first.city,
+      rebel: batch.rebels[0] || null,
+      results: batch.results,
+      rebels: batch.rebels,
+    };
   };
 
   S.armorAttackMultiplier = function (armor) {
@@ -1184,6 +1273,30 @@
     const total = units.reduce((n, u) => n + u.size, 0);
     if (!total) return 0;
     return Math.round(units.reduce((n, u) => n + (u.armor || 0) * u.size, 0) / total);
+  };
+
+  S.allArmyUnits = function (st) {
+    const units = [...(st.army?.units || [])];
+    (st.detachments || []).forEach((d) => units.push(...(d.units || [])));
+    return units.filter((u) => u && u.size > 0);
+  };
+
+  S.armyArmorUpgradeQuote = function (st) {
+    const units = S.allArmyUnits(st).filter((u) => (u.armor || 0) < 95);
+    const troops = units.reduce((n, u) => n + u.size, 0);
+    const cost = units.reduce((n, u) => n + S.armorUpgradeCost(u), 0);
+    return { ok: units.length > 0, units, troops, cost, count: units.length };
+  };
+
+  S.upgradeArmyArmor = function (st) {
+    const quote = S.armyArmorUpgradeQuote(st);
+    if (!quote.ok) return { ok: false, reason: '全军甲胄已至极限。' };
+    if (st.resources.silver < quote.cost) return { ok: false, reason: `全军补甲需银 ${quote.cost} 两。` };
+    st.resources.silver -= quote.cost;
+    st.stats.moneySpent += quote.cost;
+    quote.units.forEach((u) => { u.armor = U.clamp((u.armor || 0) + 5, 0, 95); });
+    S.addLog(st, `【甲胄】全军 ${quote.troops} 人一次补甲，披甲率 +5%，耗银 ${quote.cost} 两。`, 'army');
+    return { ok: true, cost: quote.cost, troops: quote.troops, count: quote.count };
   };
 
   S.removeUnit = function (st, unitId) {
@@ -1243,21 +1356,21 @@
     if (!a || !b) return false;
     if (a === b) return false;
     if (S.puppetActive(st)) {
-      const playerVsWei = (a === 'player' && S.isWeiBloc(st, b))
-        || (b === 'player' && S.isWeiBloc(st, a));
-      if (playerVsWei) return false;
+      const playerVsBloc = (a === 'player' && S.isPuppetBloc(st, b))
+        || (b === 'player' && S.isPuppetBloc(st, a));
+      if (playerVsBloc) return false;
     }
     return st.world.wars.some((w) => (w[0] === a && w[1] === b) || (w[1] === a && w[0] === b));
   };
   S.declareWar = function (st, a, b, reason = '') {
     if (!a || !b || a === b) return false;
-    const playerVsWei = (a === 'player' && S.isWeiBloc(st, b))
-      || (b === 'player' && S.isWeiBloc(st, a));
-    if (S.puppetActive(st) && playerVsWei) {
+    const playerVsBloc = (a === 'player' && S.isPuppetBloc(st, b))
+      || (b === 'player' && S.isPuppetBloc(st, a));
+    if (S.puppetActive(st) && playerVsBloc) {
       st.world.puppetEmperor.active = false;
       st.world.puppetEmperor.broken = true;
-      S.addWorldLog(st, '【奉迎破裂】你向北魏旧臣动兵，傀儡天子的诏书再也压不住刀兵。');
-      S.addLog(st, '【破裂】你向奉傀儡皇帝的北魏势力动兵，奉迎之局就此破裂。', 'danger');
+      S.addWorldLog(st, '【奉迎破裂】你向奉傀儡天子的旧臣动兵，诏书再也压不住刀兵。');
+      S.addLog(st, '【破裂】你向奉傀儡皇帝的势力动兵，奉迎之局就此破裂。', 'danger');
     }
     if (S.isAtWar(st, a, b)) return false;
     st.world.wars.push([a, b]);
@@ -1379,6 +1492,12 @@
   S.territories = function (st) {
     return st.cities.filter((c) => c.faction === 'player' || c.governor === 'player');
   };
+  S.territoryAdminBonus = function (st) {
+    const count = S.territories(st).length;
+    if (!count) return 0;
+    return Math.round(count * 0.8 + Math.max(0, count - 5) * 0.35);
+  };
+
   S.territoryStats = function (st) {
     const cities = S.territories(st);
     return {
@@ -1681,13 +1800,17 @@
     const liegeGrain = st.court.liege ? 36 + (st.player.rank || 0) * 8 : 0;
     const territories = S.territories(st);
     const tax = Math.round(U.sum(territories, (c) => (c.population / 1000) * (c.support / 100) * 0.55));
+    const adminBonus = S.territoryAdminBonus(st);
     const levyGrain = Math.round(U.sum(territories, (c) => c.grainOutput * 0.025 * S.gentryGrainFactor(c)));
-    st.resources.silver += salary + tax;
+    st.resources.silver += salary + tax + adminBonus;
     st.resources.grain += levyGrain + liegeGrain;
-    st.stats.moneyEarned += salary + tax;
+    st.stats.moneyEarned += salary + tax + adminBonus;
     st.stats.grainEarned += levyGrain + liegeGrain;
-    if (salary + tax > 0) {
-      reports.push(`月俸与赋税入库：银 ${salary + tax} 两。`);
+    if (salary + tax + adminBonus > 0) {
+      reports.push(`月俸与赋税入库：银 ${salary + tax + adminBonus} 两。`);
+    }
+    if (adminBonus > 0) {
+      reports.push(`州郡常入：${territories.length} 城，另得银 ${adminBonus} 两。`);
     }
     if (liegeGrain > 0) reports.push(`主上拨付军粮 ${liegeGrain} 石。`);
     if (levyGrain > 0) reports.push(`治下输粮 ${levyGrain} 石入军仓。`);

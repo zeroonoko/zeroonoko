@@ -54,6 +54,7 @@ index.html
 - 傀儡朝政保存在 `world.puppetEmperor`；`S.isWeiBloc` 定义北魏/地方盟军，`S.isAtWar` 在奉迎期间对玩家与魏系返回非交战；`S.issueEdict` 负责圣旨归顺与创建 `anti_puppet` 讨逆军。
 - 每座城有 `seat`、`commandery`、`commanderyName`、`province`；`S.triggerCommanderySurrender` 在占领治所后把同郡属县直接归入玩家，邻郡城按民心/声望概率选择降玩家或转投邻郡。
 - 属县由 `COUNTY_SEEDS` 在数据层生成，每个属县通过 `COUNTY_ROADS` 连回治所；旧存档由 `S.ensureCityAdministration` 补全行政归属。
+- 全军补甲由 `S.upgradeArmyArmor` 结算，`S.armorUpgradeCost` 按部曲人数与当前披甲计价；多城圣旨由 `S.issueEdicts` 统一扣费、冷却并逐城判定；`S.territoryAdminBonus` 把城市数量转换为每月额外银收；`S.maxFarmOutput`/`S.maxCityWall` 约束城池开发。
 - 别部保存在 `st.detachments`，每支有自己的 units/general/location/status；`S.advanceDetachments` 随 `S.advanceDays` 推进，敌城抵达时调用 `S.resolveDetachmentAssault`。
 - 匪患保存在 `world.banditry[region]`，以 total/cleared 计数，清零后不再补充。
 - 世家分族关系保存在 `city.clanRelations`；`S.gentryGrainFactor` 混合分族与总体关系，月结粮税与城中粮产增长都乘此系数。

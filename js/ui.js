@@ -688,6 +688,7 @@
         if (id === 'claim-empire') { UI.openDynastyName(st, 'empire'); return; }
         if (id === 'install-puppet') { UI.openPuppet(st); return; }
         if (id === 'issue-edict') { UI.openEdict(st); return; }
+        if (id === 'bulk-armor') { UI.openBulkArmor(st); return; }
         if (id === 'leave-lord') { UI.confirmLeaveLord(st); return; }
       });
     });
@@ -704,6 +705,7 @@
     const general = S.armyGeneral(st);
     const generalBonus = S.generalBonus(st);
     const detachments = st.detachments || [];
+    const armorQuote = S.armyArmorUpgradeQuote(st);
     const canChooseLord = S.canJoinFaction(st).ok;
     const unitHTML = units.length ? units.map((u) => {
       const type = BW.UNIT_TYPES[u.type] || BW.UNIT_TYPES['步'];
@@ -771,6 +773,10 @@
           <button class="quick-btn" data-side-action="split-army"><span>分</span>分兵</button>
           <button class="quick-btn" data-side-action="open-court"><span>朝</span>仕途</button>
         </div>
+        ${armorQuote.ok ? `<div class="armor-bulk-row">
+          <span>全军 ${U.fmtInt(armorQuote.troops)} 人 · 一次补甲 +5%</span>
+          <button class="btn btn-ghost btn-sm" data-side-action="bulk-armor" ${st.resources.silver < armorQuote.cost ? 'disabled' : ''}>${U.fmtNum(armorQuote.cost)} 两</button>
+        </div>` : ''}
       </section>
       <section class="side-section general-overview">
         <div class="side-subhead"><span>领兵大将</span><small>${general ? '主帅' : '未设'}</small></div>
@@ -865,11 +871,11 @@
           <div><span>户口</span><b>${U.fmtNum(city.households)}</b></div>
           <div><span>青壮</span><b>${U.fmtNum(city.ablebodied)}</b></div>
           <div><span>世家</span><b>${city.gentry} 家</b></div>
-          <div><span>粮产</span><b>${U.fmtNum(city.grainOutput)}<small>石/月</small></b></div>
+          <div><span>粮产</span><b>${U.fmtNum(city.grainOutput)}<small> / ${U.fmtNum(S.maxFarmOutput(city))} 石</small></b></div>
           <div><span>存粮</span><b>${U.fmtNum(city.granary)}<small>石</small></b></div>
           <div><span>守军</span><b>${U.fmtNum(city.garrison)}</b></div>
           <div><span>士气</span><b>${Math.round(city.morale)}</b></div>
-          <div><span>城墙</span><b>${Math.round(city.wall)}</b></div>
+          <div><span>城墙</span><b>${Math.round(city.wall)}<small> / ${S.maxCityWall(city)}</small></b></div>
           <div><span>民心</span><b>${Math.round(city.support)}</b></div>
           <div><span>可支</span><b>${supplyDays}<small>日</small></b></div>
           <div><span>世家影响</span><b>${city.gentryInfluence}</b></div>
@@ -879,6 +885,7 @@
           <span>世家：${esc(city.gentryClans.join('、'))}</span>
           <span>世家亲疏：${city.gentryRelation >= 0 ? '+' : ''}${Math.round(city.gentryRelation)}</span>
           <span>粮税系数：×${S.gentryGrainFactor(city).toFixed(2)}</span>
+          <span>开发上限：田 ${U.fmtNum(S.maxFarmOutput(city))} · 城 ${S.maxCityWall(city)}</span>
         </div>
         <div class="clan-relations">${(city.gentryClans || []).map((c) => {
           const relation = S.clanRelation(st, city, c);
@@ -979,6 +986,7 @@
           <div><span>总存粮</span><b>${U.fmtNum(t.granary)}</b></div>
           <div><span>守军</span><b>${U.fmtNum(t.garrison)}</b></div>
           <div><span>平均民心</span><b>${t.support}</b></div>
+          <div><span>州郡常入</span><b>+${U.fmtNum(S.territoryAdminBonus(st))} 两/月</b></div>
           <div><span>城中世家</span><b>${esc(t.clans.slice(0, 4).join('、'))}</b></div>
         </div>
         <div class="territory-city-list">${cityRows}</div>
@@ -1000,24 +1008,26 @@
         if (st.player.kingdom) {
           return `<section class="side-section royal-card"><div class="side-section-head"><div><span class="eyebrow">王 业</span><h3>${esc(st.player.kingdomTitle || '镇北王')}</h3></div><span class="rank-pill gold">已称王</span></div><p class="side-note">${empire.ok ? '你已据平城或州、都级城池，可以即皇帝位。' : esc(empire.reasons.join('；'))}</p>${empire.ok ? '<button class="btn btn-primary btn-block" data-side-action="claim-empire">即皇帝位 · 耗银 300</button>' : ''}</section>`;
         }
-        return `<section class="side-section royal-card"><div class="side-section-head"><div><span class="eyebrow">王 业</span><h3>据城称王</h3></div><span class="rank-pill">未称王</span></div><p class="side-note">${kingdom.reasons.length ? esc(kingdom.reasons.join('；')) : '已据五城，可以筑坛称王。'}</p><button class="btn ${kingdom.ok ? 'btn-primary' : 'btn-ghost'} btn-block" data-side-action="claim-kingdom" ${kingdom.ok ? '' : 'disabled'}>称镇北王 · 耗银 120</button></section>`;
+        return `<section class="side-section royal-card"><div class="side-section-head"><div><span class="eyebrow">王 业</span><h3>据城称王</h3></div><span class="rank-pill">未称王</span></div><p class="side-note">${kingdom.reasons.length ? esc(kingdom.reasons.join('；')) : '已据五城，可以筑坛称王。'}</p><button class="btn ${kingdom.ok ? 'btn-primary' : 'btn-ghost'} btn-block" data-side-action="claim-kingdom" ${kingdom.ok ? '' : 'disabled'}>筑坛称王 · 耗银 120</button></section>`;
       })() : ''}`;
   };
 
   UI.puppetCardHTML = function (st) {
     const puppet = st.world?.puppetEmperor;
     if (puppet?.active) {
+      const label = puppet.realmLabel || (puppet.realm === 'liang' ? '梁' : '北魏');
       return `<section class="side-section royal-card">
-        <div class="side-section-head"><div><span class="eyebrow">挟 天 子</span><h3>奉${esc(puppet.name)}</h3></div><span class="rank-pill gold">北魏正朔</span></div>
-        <p class="side-note">北魏旧臣暂不与你为敌。可下圣旨收复城池；每二十日一次，成功看民心与世家亲疏，失败也会逼反守将。</p>
-        <button class="btn btn-primary btn-block" data-side-action="issue-edict">下圣旨 · 40 两</button>
+        <div class="side-section-head"><div><span class="eyebrow">挟 天 子</span><h3>奉${esc(puppet.name)}</h3></div><span class="rank-pill gold">${esc(label)}正朔</span></div>
+        <p class="side-note">${esc(puppet.seatName || '洛阳')}在手，${esc(label)}旧臣暂不与你为敌。可一次选择多座城池下圣旨；每二十日一次，成功看民心与世家亲疏，失败也会逼反守将。</p>
+        <button class="btn btn-primary btn-block" data-side-action="issue-edict">下圣旨 · 可多选</button>
       </section>`;
     }
     const check = S.canInstallPuppet(st);
     if (!check.ok) return '';
+    const where = check.seats.map((s) => s.name).join(' / ');
     return `<section class="side-section royal-card">
-      <div class="side-section-head"><div><span class="eyebrow">挟 天 子</span><h3>奉迎傀儡皇帝</h3></div><span class="rank-pill">洛阳在手</span></div>
-      <p class="side-note">洛阳已在你手中，可奉北魏宗室为帝，以天子名义号令旧臣。</p>
+      <div class="side-section-head"><div><span class="eyebrow">挟 天 子</span><h3>奉迎傀儡皇帝</h3></div><span class="rank-pill">${esc(where)}在手</span></div>
+      <p class="side-note">旧都已在你手中，可奉${check.seats[0].label}宗室为帝，以天子名义号令旧臣。</p>
       <button class="btn btn-ghost btn-block" data-side-action="install-puppet">奉迎天子</button>
     </section>`;
   };
@@ -2458,6 +2468,35 @@
     });
   };
 
+  UI.openBulkArmor = function (st) {
+    const quote = S.armyArmorUpgradeQuote(st);
+    if (!quote.ok) { UI.toast('全军甲胄已至极限。', 'info'); return; }
+    UI.openModal({
+      title: '全军补甲',
+      kicker: '军 府 · 甲 胄',
+      seal: '甲',
+      size: 'md',
+      body: `<p class="modal-lead">一次为全军补甲，披甲率整体 +5%。费用按实有人数逐人计算，兵越多，耗银越多。</p>
+        <div class="bulk-quote">
+          <div><span>受甲部曲</span><b>${quote.count} 部</b></div>
+          <div><span>受甲人数</span><b>${U.fmtInt(quote.troops)} 人</b></div>
+          <div><span>耗银</span><b>${U.fmtNum(quote.cost)} 两</b></div>
+        </div>
+        <p class="modal-footnote">当前军仓 ${U.fmtNum(st.resources.silver)} 两；补甲后各部长途征战仍按披甲率计算攻防。</p>`,
+      footer: `<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">再等等</button><button class="btn btn-primary" data-bulk-armor-confirm="1" ${st.resources.silver < quote.cost ? 'disabled' : ''}>一次补甲</button></div>`,
+      onMount: (layer) => {
+        layer.querySelector('[data-bulk-armor-confirm]')?.addEventListener('click', async () => {
+          const r = S.upgradeArmyArmor(st);
+          if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
+          S.save(st);
+          UI.closeModal();
+          UI.refresh();
+          UI.toast(`全军补甲完毕，耗银 ${r.cost} 两。`, 'success');
+        });
+      },
+    });
+  };
+
   UI.openDynastyName = function (st, kind) {
     const check = kind === 'kingdom' ? S.canClaimKingdom(st) : S.canClaimEmpire(st);
     if (!check.ok) { UI.toast(check.reasons.join('；'), 'warn', 5200); return; }
@@ -2495,24 +2534,35 @@
   UI.openPuppet = function (st) {
     const check = S.canInstallPuppet(st);
     if (!check.ok) { UI.toast(check.reasons.join('；'), 'warn'); return; }
+    const seats = check.seats;
+    const seatOptions = seats.map((s) => `<option value="${s.id}">${esc(s.name)} · ${esc(s.label)}</option>`).join('');
+    const initial = seats[0];
+    const nameOptions = initial.names.map((n) => `<option value="${n}">${n}</option>`).join('');
     UI.openModal({
       title: '奉迎天子',
-      kicker: '洛 阳 · 挟 天 子',
+      kicker: '挟 天 子 · 定 正 朔',
       seal: '奉',
       size: 'md',
-      body: `<p class="modal-lead">洛阳已在你手中。你可以从北魏宗室里择一人奉为皇帝，以天子名义号令旧臣；北魏诸势力暂不与你为敌。</p>
-        <div class="field-block"><span class="field-label">傀儡皇帝</span><select id="puppet-name" class="name-input" style="height:48px;font-size:14px">
-          <option value="元氏宗室">元氏宗室</option>
-          <option value="元钊">元钊</option>
-          <option value="元子攸">元子攸</option>
-          <option value="元修">元修</option>
-        </select><p class="field-note">名号只是形式；诏书能否出洛阳，要看各地守将认不认。</p></div>
-        <p class="modal-footnote">奉迎后，北魏旧臣不再与你交战；可用圣旨收复城池，但也会逼反一部分守将。</p>`,
+      body: `<p class="modal-lead">你已据旧都。可从宗室中择一人奉为皇帝，以天子名义号令旧臣；${seats.length > 1 ? '洛阳可奉北魏正统，建康可奉梁室正朔。' : `${initial.label}旧臣暂不与你为敌。`}</p>
+        ${seats.length > 1 ? `<div class="field-block"><span class="field-label">奉迎地点</span><select id="puppet-seat" class="name-input" style="height:48px;font-size:14px">${seatOptions}</select></div>` : ''}
+        <div class="field-block"><span class="field-label">傀儡皇帝</span><select id="puppet-name" class="name-input" style="height:48px;font-size:14px">${nameOptions}</select><p class="field-note">名号只是形式；诏书能否出城，要看各地守将认不认。</p></div>
+        <p class="modal-footnote">奉迎后，同奉正朔的旧臣不再与你交战；可一次向多座城池下圣旨，但也会逼反一部分守将。</p>`,
       footer: `<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">暂不奉迎</button><button class="btn btn-primary" data-puppet-confirm="1">奉为皇帝</button></div>`,
       onMount: (layer) => {
+        const seatSel = layer.querySelector('#puppet-seat');
+        const nameSel = layer.querySelector('#puppet-name');
+        const fillNames = () => {
+          const seat = seats.find((s) => s.id === (seatSel?.value || initial.id)) || initial;
+          if (!nameSel) return;
+          nameSel.innerHTML = seat.names.map((n) => `<option value="${n}">${n}</option>`).join('');
+          const note = layer.querySelector('.modal-footnote');
+          if (note) note.textContent = `奉迎后，${seat.label}旧臣不再与你交战；可一次向多座城池下圣旨，但也会逼反一部分守将。`;
+        };
+        seatSel?.addEventListener('change', fillNames);
         layer.querySelector('[data-puppet-confirm]')?.addEventListener('click', () => {
-          const name = layer.querySelector('#puppet-name')?.value || '元氏宗室';
-          const r = S.installPuppet(st, name);
+          const seatId = seatSel?.value || initial.id;
+          const name = nameSel?.value || initial.names[0];
+          const r = S.installPuppet(st, name, seatId);
           if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
           S.save(st);
           UI.closeModal();
@@ -2525,41 +2575,66 @@
 
   UI.openEdict = function (st) {
     if (!S.puppetActive(st)) { UI.toast('须先奉傀儡皇帝。', 'warn'); return; }
+    const puppet = st.world.puppetEmperor;
     if (st.resources.silver < 40) { UI.toast('下诏需银 40 两。', 'warn'); return; }
-    const nextDay = (st.world.puppetEmperor.lastEdictDay ?? -999) + 20;
-    if ((st.world.puppetEmperor.edicts || 0) > 0 && S.dayIndex(st) < nextDay) {
+    const nextDay = (puppet.lastEdictDay ?? -999) + 20;
+    if ((puppet.edicts || 0) > 0 && S.dayIndex(st) < nextDay) {
       UI.toast(`圣旨须再等 ${nextDay - S.dayIndex(st)} 日。`, 'warn');
       return;
     }
+    const realmLabel = S.puppetRealmLabel(st);
     const cities = st.knownCities
       .map((id) => S.getCity(st, id))
       .filter((c) => c && S.canIssueEdict(st, c.id).ok);
     const rows = cities.map((c) => {
       const chance = S.edictChance(st, c);
-      return `<button class="join-card" data-edict-city="${c.id}">
-        <span class="join-seal" style="--faction:${S.faction(st, c.faction)?.color || '#aaa'}">${S.faction(st, c.faction)?.seal || '魏'}</span>
-        <span class="join-copy"><b>${esc(c.name)} <small>${esc(c.level)}</small></b><em>守军 ${U.fmtNum(c.garrison)} · 民心 ${Math.round(c.support)} · 奉诏可能 ${chance}%</em></span>
-        <span class="join-tail">下诏 →</span>
+      return `<button class="join-card edict-choice" data-edict-city="${c.id}" aria-pressed="false">
+        <span class="join-seal" style="--faction:${S.faction(st, c.faction)?.color || '#aaa'}">${S.faction(st, c.faction)?.seal || realmLabel}</span>
+        <span class="join-copy"><b>${esc(c.name)} <small>${esc(c.level)} · ${esc(c.commanderyName || '')}</small></b><em>守军 ${U.fmtNum(c.garrison)} · 民心 ${Math.round(c.support)} · 奉诏可能 ${chance}%</em></span>
+        <span class="join-tail">选择</span>
       </button>`;
     }).join('');
     UI.openModal({
-      title: '下圣旨',
-      kicker: '奉 天 子 · 诏 书',
+      title: '一次下诏',
+      kicker: `奉 ${esc(puppet.name)} · ${realmLabel} 正 朔`,
       seal: '诏',
       size: 'lg',
-      body: `<p class="modal-lead">以${esc(st.world.puppetEmperor.name)}的名义下诏，令北魏旧城开城归顺。成功则城入你手；无论成败，都可能逼反不愿奉诏的守将。</p><div class="join-list">${rows || '<p class="muted">眼下没有可下诏的北魏城池。</p>'}</div><p class="modal-footnote">耗银 40 两；每二十日可下一次。讨逆军一旦举兵，便不再受傀儡天子约束。</p>`,
-      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">收起诏书</button></div>',
+      body: `<p class="modal-lead">以${esc(puppet.name)}的名义下诏，可一次选择一城或多城，令${realmLabel}旧城开城归顺。每城耗银 40 两；无论成败，都会逼反不愿奉诏的守将。</p>
+        <div class="join-list" data-edict-list>${rows || `<p class="muted">眼下没有可下诏的${realmLabel}城池。</p>`}</div>
+        <p class="modal-footnote">每二十日可下一次；选中的城越多，耗银越多，逼反的守将也越多。</p>`,
+      footer: `<div class="modal-actions"><span class="edict-total" data-edict-total>未选择城池</span><button class="btn btn-text" data-modal-close="1">收起诏书</button><button class="btn btn-primary" data-edict-submit="1" disabled>下诏</button></div>`,
       onMount: (layer) => {
+        const chosen = new Set();
+        const total = layer.querySelector('[data-edict-total]');
+        const submit = layer.querySelector('[data-edict-submit]');
+        const update = () => {
+          const cost = chosen.size * 40;
+          if (total) total.textContent = chosen.size ? `已选 ${chosen.size} 城 · 需银 ${cost} 两` : '未选择城池';
+          if (submit) {
+            submit.disabled = chosen.size === 0 || st.resources.silver < cost;
+            submit.textContent = chosen.size ? `下诏 ${chosen.size} 城` : '下诏';
+          }
+        };
         layer.querySelectorAll('[data-edict-city]').forEach((b) => {
           b.addEventListener('click', () => {
-            const r = S.issueEdict(st, b.dataset.edictCity);
-            if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
-            S.save(st);
-            UI.closeModal();
-            UI.refresh();
-            UI.toast(r.success ? `${r.city.name}奉诏归顺。` : `${r.city.name}拒诏。${r.rebel ? `${r.rebel.name}举兵讨逆。` : ''}`, r.success ? 'success' : 'warn', 5200);
+            const id = b.dataset.edictCity;
+            if (chosen.has(id)) { chosen.delete(id); b.classList.remove('is-selected'); b.setAttribute('aria-pressed', 'false'); b.querySelector('.join-tail').textContent = '选择'; }
+            else { chosen.add(id); b.classList.add('is-selected'); b.setAttribute('aria-pressed', 'true'); b.querySelector('.join-tail').textContent = '已选'; }
+            update();
           });
         });
+        submit?.addEventListener('click', () => {
+          const selected = [...chosen];
+          const r = S.issueEdicts(st, selected);
+          if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
+          S.save(st);
+          UI.closeModal();
+          UI.refresh();
+          const won = r.results.filter((x) => x.success).length;
+          const rebel = r.rebels.length ? `，${r.rebels.map((x) => x.name).join('、')}举兵讨逆` : '';
+          UI.toast(`诏下 ${r.count} 城：${won} 城归顺${rebel}。`, won ? 'success' : 'warn', 5200);
+        });
+        update();
       },
     });
   };
@@ -2868,7 +2943,7 @@
           </div>
           <p class="settings-note">存档保存在本机，不上传。重开一局会删除当前存档。</p>
         </div>
-        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.21</div>`,
+        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.22</div>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-setting-apply="1">保存设置</button></div>',
       onMount: (layer) => {
         let mode = s.aiMode;
@@ -2959,7 +3034,7 @@
           <section><span class="help-num">一</span><h4>从一个人开始</h4><p>你起初只是六镇戍卒或江左士人。先募兵、巡边或跑一趟商路，攒出第一支部曲和第一笔银粮。没有部曲，就没有攻城与自立的资格。募兵人数可以直接输入任意数字，受官身统兵上限限制；耗银耗粮按实际成军人数结算。</p></section>
           <section><span class="help-num">二</span><h4>粮、钱、忠心</h4><p>每月自动发军饷、吃军粮。缺饷会掉忠心与士气；忠心低到一定程度，部曲会在夜里逃散或哗变。所在城池可入粮市：按当月市价买粮或卖粮，买卖会改变城中仓廪与守军可支天数。行商时可自定随行人数：人多降风险，但每人要付工钱。每个地区的匪寨有固定股数，剿尽后不会无限再生；剿匪需要部曲与时间。整编俘虏会得到一队低忠心的兵，打散则更稳但少人。</p></section>
           <section><span class="help-num">三</span><h4>投主与猜疑</h4><p>投效一方可得官职与初始部曲，参与朝堂。在任时不能再投他人；辞官去职后可重新择主，但自立之后便不再以臣属身份投人。军功、兵权与自立倾向都会让主上猜疑。上策不一定是继续立功，行贿、表忠、献城、或者先下手为强，都能活命。</p></section>
-          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战法有突击、齐射、固守、诈败、鼓阵、死战和招降。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。</p></section>
+          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战法有突击、齐射、固守、诈败、鼓阵、死战和招降。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。</p></section>
           <section><span class="help-num">五</span><h4>围城与存粮</h4><p>每座城都有存粮与每日消耗。围困、断粮道会耗尽守军仓廪；粮尽后守军要么开城野战，要么投降。守城方也有存粮，你围城时自己的军粮同样在减少。围城期间如果出征部队被打残，留守部曲仍在，可以撤围休整后再来。</p></section>
           <section><span class="help-num">六</span><h4>劝降与许诺</h4><p>劝降看兵力对比、守军士气、存粮、势力大小、你的声望、许诺的赏赐与诈术。许了重赏却不兑现，天下人会记住；诈降一旦被识破，守军反而同仇敌忾。</p></section>
           <section><span class="help-num">七</span><h4>水攻与天时</h4><p>只有临水、低洼、正值汛期或暴雨的城池才能水攻。先筑堰蓄水，再决堤灌城；城墙、仓廪、士气与人口都会受损。水攻不分军民，也会让你失去民心。</p></section>
@@ -2967,7 +3042,7 @@
           <section><span class="help-num">九</span><h4>天机如何写下一幕</h4><p>本地天机会查看你最近做了什么、与谁结仇、粮仓还剩多少、主上是否起疑，再从数十种情势中择一展开。会记下你的选择，并在日后让它们回来找你。边镇巡夜、护粮、市集纠纷、逃卒等任务从第一天起就可能刷新；据城后才会加入城务、平叛与自立等阶段事件。洛阳或建康被非原主攻陷后，各地会抱团成立盟军，首要目标是逐出占据旧都的势力。</p></section>
           <section><span class="help-num">十</span><h4>平叛军务</h4><p>六镇举义后，若你已投效朝廷一方，右侧会出现“平叛”。请缨可得平叛别部、开拔银粮与平叛都督的官身；收复贼城会推进进度，限期五百四十日。州城与都城权重更高，断粮、水攻、劝降都算军功。</p></section>
           <section><span class="help-num">十一</span><h4>史线自动推进</h4><p>在标题页选择“循史入局”，或点右上角“史”按钮，可让时间自动往前走。时间、历史大事与每月军饷军粮会自动结算；遇到剧情、战事、守城和抉择时会停下等你。自动模式下仍可随时暂停。</p></section>
-          <section><span class="help-num">十二</span><h4>世家、匪患与王业</h4><p>每座城的世家不是铁板一块：各族亲疏不同，汇成粮税系数，直接影响每月粮税与粮产增长。礼聘会逐族缓和，括户则得罪高门。地区匪患有固定股数，剿尽不再再生。据城自立后所有自立选项关闭，收入城市不再有数量上限；据五城可称王，再据平城或州、都级城池可称帝，并可自定国号。占据洛阳后可奉傀儡皇帝，北魏旧臣暂不与你为敌；以圣旨收复城池，也会逼反一部分守将。全国新增七十座属县：占领郡/州/都治所后，同郡属县必降，邻郡城池会按民心与声望选择降你或改投邻郡。</p></section>
+          <section><span class="help-num">十二</span><h4>世家、匪患与王业</h4><p>每座城的世家不是铁板一块：各族亲疏不同，汇成粮税系数，直接影响每月粮税与粮产增长。礼聘会逐族缓和，括户则得罪高门。地区匪患有固定股数，剿尽不再再生。据城自立后所有自立选项关闭，收入城市不再有数量上限；据五城可称王，再据平城或州、都级城池可称帝，并可自定国号。占据洛阳后可奉魏帝、占据建康后可奉梁帝，同奉正朔的旧臣暂不与你为敌；可一次选择多城下圣旨，也会逼反一部分守将。治下城市越多，每月州郡常入银越多。全国新增七十座属县：占领郡/州/都治所后，同郡属县必降，邻郡城池会按民心与声望选择降你或改投邻郡。屯田受田亩上限、修城受城防上限约束。</p></section>
           <section><span class="help-num">十三</span><h4>没有终点</h4><p>你可以辅佐一位雄主，也可以据城自立、问鼎中原。这里没有必须触发的结局。活到哪一步，哪一步就是你的史书。</p></section>
         </div>
         <div class="help-shortcuts">

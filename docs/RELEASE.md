@@ -70,6 +70,7 @@ Windows 桌面壳支持 `BW_*` 环境变量。至少验收：
 | `kingdom` | 自立后的称王称帝面板 |
 | `dynasty` / `puppet` | 自定国号与奉迎傀儡皇帝面板 |
 | `commandery` | 州郡治所与属县归附面板 |
+| `bulkarmor` | 全军一次补甲与按人数计费面板 |
 | `coalition` | 洛阳陷落后的地方盟军 |
 | `generals` / `detachments` | 将府与别部界面 |
 | `bandit` | 地区匪患与剿匪入口 |
