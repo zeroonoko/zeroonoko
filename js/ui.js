@@ -2583,7 +2583,7 @@
       return;
     }
     const realmLabel = S.puppetRealmLabel(st);
-    const cities = st.knownCities
+    const cities = [...new Set(st.knownCities)]
       .map((id) => S.getCity(st, id))
       .filter((c) => c && S.canIssueEdict(st, c.id).ok);
     const rows = cities.map((c) => {
