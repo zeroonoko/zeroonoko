@@ -394,8 +394,8 @@
       st.player.title = '幢主';
       st.player.joinedOnce = true;
     }
-    if (st.world.suppression?.active && !S.isWeiCourt(st)) {
-      S.failSuppression(st, '你已不在魏廷麾下，平叛诏书作废。');
+    if (st.world.suppression?.active && !S.isSuppressionCourt(st)) {
+      S.failSuppression(st, '你已不在魏廷或建康朝廷麾下，平叛诏书作废。');
     }
   };
 
@@ -747,7 +747,8 @@
       return { ok: false, reason: '粮道不通：行军路线必须经过本势力控制的邻近城池。' };
     }
     if (!friendly && !S.isAtWar(st, st.player.faction, city.faction)) {
-      S.declareWar(st, st.player.faction, city.faction, `${st.player.name}的别部向${city.name}进兵，${S.faction(st, city.faction)?.name || city.faction}与之交恶。`);
+      const war = S.declareWarByPlayer(st, city.faction);
+      if (!war.ok) return war;
     }
     d.destinationId = city.id;
     d.daysLeft = Math.max(1, path.days);
@@ -1677,6 +1678,38 @@
     }
     return st.world.wars.some((w) => (w[0] === a && w[1] === b) || (w[1] === a && w[0] === b));
   };
+  S.warAuthorization = function (st, targetFaction) {
+    if (!targetFaction) return { ok: false, reason: '没有可宣战的目标。' };
+    if (targetFaction === st.player.faction) return { ok: false, reason: '不能向自己的势力宣战。' };
+    if (S.isAtWar(st, st.player.faction, targetFaction)) return { ok: true, already: true };
+    if (!st.court.liege) return { ok: true, independent: true };
+    const courtFaction = st.court.liegeFaction || st.player.faction;
+    if (!courtFaction) return { ok: false, reason: '你尚未归入任何势力。' };
+    const favorNeed = 10;
+    const meritNeed = 6;
+    if (st.court.favor < favorNeed) {
+      return { ok: false, reason: `主上尚未认可此战（恩宠 ${Math.round(st.court.favor)} / ${favorNeed}）。` };
+    }
+    if (st.player.merit < meritNeed) {
+      return { ok: false, reason: `你的军功不足以请战（军功 ${st.player.merit} / ${meritNeed}）。` };
+    }
+    return { ok: true, court: true, favorCost: 4, suspicionCost: 1, courtFaction };
+  };
+
+  S.declareWarByPlayer = function (st, targetFaction) {
+    const auth = S.warAuthorization(st, targetFaction);
+    if (!auth.ok) return auth;
+    if (auth.already) return { ok: true, already: true };
+    if (auth.court) {
+      st.court.favor = U.clamp(st.court.favor - auth.favorCost, 0, 100);
+      st.court.suspicion = U.clamp(st.court.suspicion + auth.suspicionCost, 0, 100);
+      S.addLog(st, `【请战】主上认可了对${S.faction(st, targetFaction)?.name || targetFaction}用兵。`, 'court');
+    }
+    const declared = S.declareWar(st, st.player.faction, targetFaction,
+      `${S.playerFactionName(st)}向${S.faction(st, targetFaction)?.name || targetFaction}宣战。`);
+    return { ok: declared, auth };
+  };
+
   S.declareWar = function (st, a, b, reason = '') {
     if (!a || !b || a === b) return false;
     const playerVsBloc = (a === 'player' && S.isPuppetBloc(st, b))
@@ -2321,6 +2354,8 @@
     // 天下大势
     const sim = S.simulateWorldMonth(st);
     reports.push(...sim);
+    const offensive = S.enemyOffensive(st);
+    if (offensive?.report) reports.push(offensive.report);
     reports.push(...S.checkSuppression(st));
 
     // 朝堂猜疑缓慢发酵
@@ -2469,6 +2504,63 @@
     }
     S.checkTimers(st);
     return reports;
+  };
+
+  S.enemyOffensive = function (st, opts = {}) {
+    const factionId = st.player.faction;
+    if (!factionId || st.world.pendingDefense) return null;
+    const wars = (st.world.wars || []).filter((w) => w[0] === factionId || w[1] === factionId);
+    if (!wars.length) return null;
+    if (!opts.force && !U.chance(opts.chance != null ? opts.chance : 32)) return null;
+
+    const candidates = [];
+    st.cities.forEach((city) => {
+      if (city.siege) return;
+      if (city.faction !== factionId && city.governor !== 'player') return;
+      const enemies = (BW.ROAD_ADJ[city.id] || [])
+        .map((e) => S.getCity(st, e.to))
+        .filter((c) => c && c.faction !== factionId && S.isAtWar(st, factionId, c.faction));
+      if (!enemies.length) return;
+      const enemy = U.pick(enemies);
+      candidates.push({ city, enemyFaction: enemy.faction });
+    });
+    if (!candidates.length) return null;
+    const pick = U.pick(candidates);
+    const city = pick.city;
+    const enemyFaction = pick.enemyFaction;
+    const stats = S.factionStats(st, enemyFaction);
+    const enemySize = Math.max(300, Math.round(stats.troops * U.rand(0.18, 0.32)));
+    const leader = S.faction(st, enemyFaction)?.liege || '敌军主将';
+
+    if (st.locationId === city.id) {
+      st.world.pendingDefense = {
+        cityId: city.id,
+        attackerFaction: enemyFaction,
+        enemySize,
+        enemyLeader: leader,
+      };
+      S.addWorldLog(st, `【告急】${S.faction(st, enemyFaction)?.name || '敌军'}自边境出动，向${city.name}压来。`);
+      return { pending: true, city, enemyFaction, report: `${city.name}遭${S.faction(st, enemyFaction)?.name || '敌军'}进攻。` };
+    }
+
+    const defense = S.cityDefensePower(city);
+    const ratio = enemySize / Math.max(1, defense);
+    const enemyWon = ratio > 1.02 && U.chance(U.clamp(Math.round(24 + (ratio - 1) * 45), 12, 85));
+    if (enemyWon) {
+      const old = city.faction;
+      S.setCityFaction(st, city.id, enemyFaction);
+      city.garrison = Math.max(120, Math.round(city.garrison * 0.35));
+      city.granary = Math.round(city.granary * 0.7);
+      city.support = U.clamp(city.support - 8, 0, 100);
+      city.morale = U.clamp(city.morale - 10, 0, 100);
+      S.addWorldLog(st, `【失守】${S.faction(st, enemyFaction)?.name || '敌军'}攻破${city.name}，${S.faction(st, old)?.name || old}守军溃退。`);
+      return { captured: true, city, enemyFaction, report: `${city.name}被${S.faction(st, enemyFaction)?.name || '敌军'}攻破。` };
+    }
+    city.garrison = Math.max(100, Math.round(city.garrison * U.rand(0.82, 0.95)));
+    city.granary = Math.max(0, Math.round(city.granary * 0.92));
+    city.morale = U.clamp(city.morale - 4, 0, 100);
+    S.addWorldLog(st, `【却敌】${S.faction(st, enemyFaction)?.name || '敌军'}猛攻${city.name}，守军伤亡惨重但守住了城池。`);
+    return { repelled: true, city, enemyFaction, report: `${city.name}击退${S.faction(st, enemyFaction)?.name || '敌军'}。` };
   };
 
   S.checkTimers = function (st) {
@@ -2734,7 +2826,7 @@
     const oldFaction = st.player.faction;
     const oldLiege = st.court.liege;
     if (st.world.suppression?.active && factionId !== st.court.liegeFaction) {
-      S.failSuppression(st, '你改换门庭，魏廷的平叛诏书随之作废。');
+      S.failSuppression(st, '你改换门庭，魏廷或建康朝廷的平叛诏书随之作废。');
     }
     if (oldFaction === 'player' && factionId !== 'player') {
       // 带着自己的地盘投效：城池名义上归入新主，实际仍由你治理。
@@ -2995,6 +3087,11 @@
     return !!(st && st.court?.liegeFaction === 'wei' && !S.isRebelAligned(st));
   };
 
+  S.isSuppressionCourt = function (st) {
+    if (!st || !st.court?.liege || S.isRebelAligned(st)) return false;
+    return st.court.liegeFaction === 'wei' || st.court.liegeFaction === 'liang';
+  };
+
   S.playerServes = function (st, factionId) {
     if (!st || !factionId) return false;
     return st.player?.faction === factionId || st.court?.liegeFaction === factionId;
@@ -3006,11 +3103,10 @@
 
   S.suppressionTargets = function (st) {
     if (!st.court.liege) return [];
-    if (!S.isWeiCourt(st)) return [];
+    if (!S.isSuppressionCourt(st)) return [];
     const liege = st.court.liegeFaction || st.player.faction;
     if (!liege || S.isRebelFaction(st, liege)) return [];
     return st.cities.filter((c) => S.isRebelFaction(st, c.faction)
-      && S.isAtWar(st, liege, c.faction)
       && c.faction !== st.player.faction
       && c.governor !== 'player');
   };
@@ -3052,7 +3148,7 @@
   S.suppressionTabVisible = function (st) {
     return !!(st.court.liege
       && st.world.rebellionTriggered
-      && S.isWeiCourt(st));
+      && S.isSuppressionCourt(st));
   };
 
   S.canRequestSuppression = function (st) {
@@ -3060,12 +3156,11 @@
     if (sup && sup.active) return { ok: false, reason: '平叛军务正在进行。', targets: [] };
     if (!st.world.rebellionTriggered) return { ok: false, reason: '六镇尚未举义，朝廷尚未开平叛之科。', targets: [] };
     if (!st.court.liege) return { ok: false, reason: '你尚无主上，不能奉诏平叛。先投效一方。', targets: [] };
-    if (S.isRebelAligned(st)) return { ok: false, reason: '你已身在义军之中，魏廷不会把平叛之权交给你。', targets: [] };
-    if (!S.isWeiCourt(st)) return { ok: false, reason: '平叛是魏廷军务；你当前的主上并非魏廷。', targets: [] };
+    if (S.isRebelAligned(st)) return { ok: false, reason: '你已身在义军之中，魏廷与建康都不会把平叛之权交给你。', targets: [] };
+    if (!S.isSuppressionCourt(st)) return { ok: false, reason: '平叛是魏廷或建康朝廷的军务；你当前的主上不在其中。', targets: [] };
     const liege = st.court.liegeFaction || st.player.faction;
     const targets = S.suppressionTargets(st);
-    if (!targets.length) return { ok: false, reason: '目下没有与你主上交战的贼城。', targets: [] };
-    if (!S.isAtWar(st, liege, targets[0].faction)) return { ok: false, reason: '朝廷尚未对贼军下诏进剿。', targets: [] };
+    if (!targets.length) return { ok: false, reason: '目下没有可进剿的贼城。', targets: [] };
     if (st.player.merit < 6) return { ok: false, reason: '军功不足，至少需 6 点军功方可请缨。', targets };
     if (sup && sup.completedDay && S.dayIndex(st) - sup.completedDay < 180) {
       return { ok: false, reason: '上一场平叛的余波未平，朝廷暂不另授军务。', targets };
@@ -3083,9 +3178,13 @@
     const target = S.suppressionTarget(st) || targets[0];
     const day = S.dayIndex(st);
     const previous = st.world.suppression || {};
+    if (target && !S.isAtWar(st, st.court.liegeFaction, target.faction)) {
+      S.declareWar(st, st.court.liegeFaction, target.faction,
+        `${st.court.liegeName || '朝廷'}下诏讨伐${S.faction(st, target.faction)?.name || '贼军'}。`);
+    }
     st.world.suppression = {
       active: true,
-      liege: st.player.faction,
+      liege: st.court.liegeFaction || st.player.faction,
       liegeName: st.court.liegeName || '',
       title: '平叛都督',
       startDay: day,
@@ -3176,7 +3275,7 @@
   S.recordSuppressionCapture = function (st, city, oldFaction, newFaction) {
     const sup = st.world.suppression;
     if (!sup || !sup.active) return [];
-    if (!S.isWeiCourt(st)) return [];
+    if (!S.isSuppressionCourt(st)) return [];
     if (!S.isRebelFaction(st, oldFaction)) return [];
     if (newFaction !== st.player.faction && newFaction !== 'player') return [];
     const points = S.suppressionWeight(city);
@@ -3204,8 +3303,8 @@
   S.checkSuppression = function (st) {
     const sup = st.world.suppression;
     if (!sup || !sup.active) return [];
-    if (!S.isWeiCourt(st)) {
-      return S.failSuppression(st, '你已不在魏廷麾下，平叛诏书作废。');
+    if (!S.isSuppressionCourt(st)) {
+      return S.failSuppression(st, '你已不在魏廷或建康朝廷麾下，平叛诏书作废。');
     }
     if (S.dayIndex(st) > sup.deadlineDay) {
       return S.failSuppression(st, '平叛军务逾期，贼势未平。');
@@ -3527,7 +3626,7 @@
       st.player.joinedOnce = true;
     }
     if (st.world.suppression?.active && !S.isWeiCourt(st)) {
-      S.failSuppression(st, '你已不在魏廷麾下，平叛诏书作废。');
+      S.failSuppression(st, '你已不在魏廷或建康朝廷麾下，平叛诏书作废。');
     }
     st.player.fame = st.player.fame || 0;
     st.player.rank = st.player.rank || 0;

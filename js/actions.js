@@ -643,8 +643,13 @@
   };
 
   A.declareWarOn = function (st, factionId) {
-    S.declareWar(st, st.player.faction, factionId, `${S.playerFactionName(st)}与${S.faction(st, factionId)?.name || factionId}交兵。`);
+    const result = S.declareWarByPlayer(st, factionId);
+    if (!result.ok) {
+      if (BW.UI) BW.UI.toast(result.reason, 'warn', 5000);
+      return result;
+    }
     S.addLog(st, `【兴兵】你对${S.faction(st, factionId)?.name || factionId}宣战。`, 'war');
+    return result;
   };
 
   /* ------------------------------------------------------------------ */

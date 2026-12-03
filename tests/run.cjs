@@ -450,6 +450,24 @@ function rebelSetup(st) {
     }
   });
 
+  await test('建康势力也可以请缨平叛六镇', () => {
+    const st = newGame({ name: '萧某', townId: 'jiankang', originId: 'jiangnan' });
+    assert.strictEqual(S.joinFaction(st, 'liang').ok, true);
+    st.world.rebellionTriggered = true;
+    st.player.merit = 8;
+    S.activateFaction(st, 'liuzhen');
+    S.setCityFaction(st, 'woye', 'liuzhen');
+    assert.strictEqual(S.isSuppressionCourt(st), true);
+    const check = S.canRequestSuppression(st);
+    assert.strictEqual(check.ok, true, check.reason);
+    assert.ok(check.targets.some((c) => c.faction === 'liuzhen'));
+    const r = S.startSuppression(st);
+    assert.strictEqual(r.ok, true, r.reason);
+    assert.strictEqual(st.world.suppression.active, true);
+    assert.strictEqual(st.world.suppression.liege, 'liang');
+    assert.strictEqual(S.isAtWar(st, 'liang', r.target.faction), true);
+  });
+
   await test('开局即可看见地图上所有城池', () => {
     const st = newGame();
     assert.strictEqual(st.knownCities.length, st.cities.length);
@@ -523,6 +541,43 @@ function rebelSetup(st) {
     assert.strictEqual(st.army.siegeGear, 30);
     assert.ok(S.siegeGearFactor(100) > S.siegeGearFactor(20));
     assert.ok(S.siegeGearFactor(20) > 0);
+  });
+
+  await test('向敌对势力宣战前需要本势力认可', () => {
+    const st = newGame();
+    st.court.liege = '魏帝元诩';
+    st.court.liegeFaction = 'wei';
+    st.court.favor = 0;
+    st.player.merit = 0;
+    const denied = S.warAuthorization(st, 'rouran');
+    assert.strictEqual(denied.ok, false);
+    st.court.favor = 25;
+    st.player.merit = 10;
+    const allowed = S.warAuthorization(st, 'rouran');
+    assert.strictEqual(allowed.ok, true);
+    assert.strictEqual(allowed.court, true);
+    const before = st.court.favor;
+    const declared = S.declareWarByPlayer(st, 'rouran');
+    assert.strictEqual(declared.ok, true, declared.reason);
+    assert.strictEqual(S.isAtWar(st, 'wei', 'rouran'), true);
+    assert.ok(st.court.favor < before);
+  });
+
+  await test('宣战后敌对势力会主动进攻边境城', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    st.factions.player.active = true;
+    st.court.liege = null;
+    st.court.liegeFaction = null;
+    const target = S.getCity(st, 'shengle');
+    target.faction = 'player';
+    target.governor = 'player';
+    const enemy = S.getCity(st, 'wuchuan');
+    enemy.faction = 'liang';
+    st.locationId = 'huaishuo';
+    S.declareWar(st, 'player', 'liang', '测试敌对');
+    const result = S.enemyOffensive(st, { force: true, chance: 100 });
+    assert.ok(result && result.report, '敌军应发动进攻');
   });
 
   await test('各军有独立驻地与主帅，别部可换将', () => {
