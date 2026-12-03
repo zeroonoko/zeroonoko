@@ -319,6 +319,21 @@ function rebelSetup(st) {
     assert.ok(S.armorDefenseMultiplier(80) > S.armorDefenseMultiplier(20));
   });
 
+  await test('行军与行商只能前往本势力控制范围的邻近城池', () => {
+    const st = newGame();
+    const home = S.getCity(st, st.locationId);
+    const near = (BW.ROAD_ADJ[home.id] || []).map((e) => S.getCity(st, e.to))
+      .find((c) => c && S.factionControlsCity(st, c.id));
+    assert.ok(near, '出生地应有本势力控制的邻城');
+    assert.strictEqual(S.canTravelToNearTerritory(st, near.id).ok, true);
+    const far = S.getCity(st, 'changan');
+    if (far && far.id !== home.id) {
+      far.faction = 'liang';
+      st.knownCities.push(far.id);
+      assert.strictEqual(S.canTravelToNearTerritory(st, far.id).ok, false);
+    }
+  });
+
   await test('尔朱荣是霸主级势力，败亡后分化为尔朱/武川/怀朔三派', () => {
     const st = newGame();
     S.activateFaction(st, 'erzhu');
