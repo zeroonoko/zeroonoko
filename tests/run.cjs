@@ -776,6 +776,35 @@ function rebelSetup(st) {
     assert.ok(can.reason.includes('自立'));
   });
 
+  await test('势力失去最后城池会进入灭亡动画队列', () => {
+    const st = newGame();
+    st.factions.test_regime = {
+      id: 'test_regime', name: '测试国', seal: '测', color: '#806040',
+      active: true, hidden: false, ruler: '测试主', liege: '测试主',
+    };
+    const city = S.getCity(st, 'woye');
+    city.faction = 'test_regime';
+    city.governor = null;
+    S.setCityFaction(st, 'woye', 'player');
+    assert.ok(st.world.factionFallQueue.some((x) => x.id === 'test_regime'));
+    assert.strictEqual(st.factions.test_regime.active, false);
+  });
+
+  await test('全部城池归玩家后会标记统一，并可按钱粮募兵解围', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    st.court.liege = null;
+    st.resources.silver = 1200;
+    st.resources.grain = 1200;
+    st.cities.forEach((c) => { c.faction = 'player'; c.governor = 'player'; });
+    assert.strictEqual(S.checkUnification(st), true);
+    assert.strictEqual(st.world.unified, true);
+    const capacity = S.independentReliefCapacity(st);
+    assert.ok(capacity > 800);
+    assert.strictEqual(S.spendReliefResources(st, 800), true);
+    assert.ok(st.resources.silver + st.resources.grain < 2400);
+  });
+
   await test('手动档案槽与导出导入档案可读取', () => {
     const st = newGame();
     st.player.name = '档案测试';

@@ -604,7 +604,90 @@
     UI.updateMapHeader(st);
     UI.renderSide();
     UI.renderAuto();
+    S.checkUnification(st);
+    UI.playWorldAnimations(st);
     if (st.phase === 'dead') UI.checkGameOver();
+  };
+
+  UI._worldAnimating = false;
+
+  UI.playWorldAnimations = function (st) {
+    if (!st || UI._worldAnimating || byId('screen-game').hidden) return;
+    const queue = st.world?.factionFallQueue;
+    if (queue?.length) {
+      const item = queue.shift();
+      UI.showFactionFall(st, item);
+      return;
+    }
+    if (st.world?.unified && !st.ui?.unificationShown) {
+      st.ui = st.ui || {};
+      st.ui.unificationShown = true;
+      UI.showUnification(st);
+    }
+  };
+
+  UI.showFactionFall = function (st, item) {
+    if (!item) return;
+    UI._worldAnimating = true;
+    const layer = document.createElement('div');
+    layer.className = 'world-anim faction-fall';
+    layer.innerHTML = `
+      <div class="world-anim-ink"></div>
+      <div class="world-anim-body">
+        <span class="world-anim-kicker">国 灭 · ${esc(item.date || '')}</span>
+        <span class="world-anim-seal" style="--fall-color:${item.color || '#8a7660'}">${esc(item.seal || '亡')}</span>
+        <h2>${esc(item.name || '某势力')}</h2>
+        <p>${esc(item.city ? `${item.city}失守，` : '')}最后一面旗落下，${esc(item.name || '此势力')}亡。</p>
+        <small>点击任意处继续</small>
+      </div>`;
+    document.body.appendChild(layer);
+    requestAnimationFrame(() => layer.classList.add('is-open'));
+    let finished = false;
+    const finish = () => {
+      if (finished || !layer.isConnected) return;
+      finished = true;
+      layer.classList.remove('is-open');
+      layer.classList.add('is-leaving');
+      window.setTimeout(() => {
+        layer.remove();
+        UI._worldAnimating = false;
+        UI.playWorldAnimations(st);
+      }, 420);
+    };
+    layer.addEventListener('click', finish);
+    window.setTimeout(finish, UI.settings.reduceMotion ? 900 : 2600);
+  };
+
+  UI.showUnification = function (st) {
+    UI._worldAnimating = true;
+    const layer = document.createElement('div');
+    layer.className = 'world-anim unification';
+    layer.innerHTML = `
+      <div class="world-anim-ink"></div>
+      <div class="world-anim-body">
+        <span class="world-anim-kicker">海 内 · 一 统</span>
+        <span class="world-anim-seal">统</span>
+        <h2>天下归一</h2>
+        <p>${esc(st.player.name)}的旗帜插遍天下城池。自此山河一色，再无人能与你争这九州。</p>
+        <small>点击任意处继续</small>
+      </div>`;
+    document.body.appendChild(layer);
+    requestAnimationFrame(() => layer.classList.add('is-open'));
+    let finished = false;
+    const finish = () => {
+      if (finished || !layer.isConnected) return;
+      finished = true;
+      layer.classList.remove('is-open');
+      layer.classList.add('is-leaving');
+      window.setTimeout(() => {
+        layer.remove();
+        UI._worldAnimating = false;
+        if (BW.state) S.save(BW.state);
+        if (BW.UI) BW.UI.toast('天下一统。', 'success', 5000);
+      }, 700);
+    };
+    layer.addEventListener('click', finish);
+    window.setTimeout(finish, UI.settings.reduceMotion ? 1200 : 5200);
   };
 
   UI.renderTopbar = function (st) {
@@ -3230,7 +3313,7 @@
           </div>
           <p class="settings-note">存档保存在本机，不上传。重开一局会删除当前存档。</p>
         </div>
-        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.38</div>`,
+        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.39</div>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-setting-apply="1">保存设置</button></div>',
       onMount: (layer) => {
         let mode = s.aiMode;
@@ -3323,7 +3406,7 @@
           <section><span class="help-num">十四</span><h4>存档与档案</h4><p>顶栏“存”写入主存档，顶栏“档”打开读取档案，可读取主存档、上一份自动备份和三个手动档案槽。手动槽可以随时保存/读取/删除；还可把当前进度导出为文本档案，或导入旧档案文件继续。读取档案会覆盖当前进度，请先确认。</p></section>
           <section><span class="help-num">二</span><h4>粮、钱、忠心</h4><p>每月自动发军饷、吃军粮。缺饷会掉忠心与士气；忠心低到一定程度，部曲会在夜里逃散或哗变。所在城池可入粮市：按当月市价买粮或卖粮，买卖会改变城中仓廪与守军可支天数。行商时可自定随行人数：人多降风险，但每人要付工钱。每个地区的匪寨有固定股数，剿尽后不会无限再生；剿匪需要部曲与时间。整编俘虏会得到一队低忠心的兵，打散则更稳但少人。</p></section>
           <section><span class="help-num">三</span><h4>投主与猜疑</h4><p>投效一方可得官职与初始部曲，参与朝堂。在任时不能再投他人；辞官去职后可重新择主，但自立之后便不再以臣属身份投人。军功、兵权与自立倾向都会让主上猜疑。上策不一定是继续立功，行贿、表忠、献城、或者先下手为强，都能活命。独立势力没有主上可请援，可在朝堂或天下页遣使求援：礼银七十两、粮四十石，可借兵、借粮或请对方牵制敌军；关系、声望与共同敌人决定成算，每六十日一次。</p></section>
-          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战斗默认由电脑自动结算，设置中可关闭转入手动战阵；手动战法有突击、齐射、固守、诈败、鼓阵、死战和招降。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。主力与别部可在不同城池驻军、各设主帅；出击时选择具体军队，可以进攻与本势力边境相邻的地方城市。攻城保留围城步骤，器械装备度越高，强攻越容易。向尚未交战的势力宣战，须先得本势力认可：有主上时需恩宠至少 10、军功至少 6，并耗恩宠 4、增猜疑 1；无主自立则自行决断。宣战后，敌方会逐月主动进攻你的边境城池：你在城中会转入守城战，不在城中则可能失守。</p></section>
+          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战斗默认由电脑自动结算，设置中可关闭转入手动战阵；手动战法有突击、齐射、固守、诈败、鼓阵、死战和招降。其他势力战力、城防与野战属性均高于旧版，敌军主动进攻也更频繁；剿匪有实际战损，不能再指望零伤亡清寨。独立势力被围时，可按府库钱粮募兵；可募兵数大于围城敌军时，敌军会自行退去。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。主力与别部可在不同城池驻军、各设主帅；出击时选择具体军队，可以进攻与本势力边境相邻的地方城市。攻城保留围城步骤，器械装备度越高，强攻越容易。向尚未交战的势力宣战，须先得本势力认可：有主上时需恩宠至少 10、军功至少 6，并耗恩宠 4、增猜疑 1；无主自立则自行决断。宣战后，敌方会逐月主动进攻你的边境城池：你在城中会转入守城战，不在城中则可能失守。</p></section>
           <section><span class="help-num">五</span><h4>各军、边境与攻城</h4><p>主力与别部可以在不同城池驻军，每支军队可单独任命主帅。可以进攻与本势力边境相邻的地方城市，不必是军队当前驻地旁边；全图已可见，出击面板会直接列出南梁的汉中、合肥、钟离、随郡、江陵、广陵与成都等边境目标。也可以先行军到本势力邻接的他势力城池，抵达后就地攻城。行商与行军可以抵达本势力控制城池或与其一驿相邻的他势力城池，但路线不能借道深入未接壤的远方。抵达敌城后可就地攻城。攻城保留围城步骤，可围困、断粮、强攻、水攻或劝降；攻城器械装备度越高，强攻时守军城防优势越低，劝降也更容易。</p></section>
           <section><span class="help-num">六</span><h4>劝降与许诺</h4><p>劝降看兵力对比、守军士气、存粮、势力大小、你的声望、许诺的赏赐与诈术。许了重赏却不兑现，天下人会记住；诈降一旦被识破，守军反而同仇敌忾。</p></section>
           <section><span class="help-num">七</span><h4>水攻与天时</h4><p>只有临水、低洼、正值汛期或暴雨的城池才能水攻。先筑堰蓄水，再决堤灌城；城墙、仓廪、士气与人口都会受损。水攻不分军民，也会让你失去民心。</p></section>

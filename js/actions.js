@@ -297,33 +297,38 @@
       return;
     }
     const general = S.armyGeneral(st);
-    const chance = U.clamp(36 + S.totalTroops(st) / 28 + (general ? general.command * 0.28 : 0) + st.player.fame * 0.25, 22, 92);
+    const armor = S.armyArmor(st);
+    const chance = U.clamp(34 + S.totalTroops(st) / 32 + (general ? general.command * 0.26 : 0) + st.player.fame * 0.22, 20, 90);
     const success = U.chance(chance);
+    const applyLoss = (rate) => {
+      const loss = Math.max(2, Math.round(S.totalTroops(st) * rate));
+      let left = loss;
+      st.army.units.forEach((u) => {
+        const take = Math.min(u.size, left);
+        u.size -= take;
+        left -= take;
+      });
+      st.army.units = st.army.units.filter((u) => u.size > 0);
+      return loss;
+    };
     let result;
     if (success) {
       const cleared = S.clearBandit(st, city.region);
+      const loss = applyLoss(U.rand(0.012, 0.03) * (1 - armor / 280));
       const silver = 24 + Math.round(city.region.length * 3 + S.totalTroops(st) * 0.01);
       st.resources.silver += silver;
       st.stats.moneyEarned += silver;
       st.player.fame = U.clamp(st.player.fame + 2, 0, 100);
-      S.addLog(st, `【剿匪】你清剿了${city.region}的一处匪寨，余匪 ${cleared.remaining} 股。`, 'war');
+      S.addLog(st, `【剿匪】你清剿了${city.region}的一处匪寨，折损 ${loss} 人，余匪 ${cleared.remaining} 股。`, 'war');
       S.addChronicle(st, `${city.region}剿匪一股。`, 'war');
       result = {
         seal: '剿',
         title: '匪寨已破',
         text: `你带兵摸上山道，匪寨里的哨子还没吹响，寨门就被撞开了。匪首死在乱军里，剩下的喽啰四散。${cleared.remaining ? `此地区还有 ${cleared.remaining} 股匪患。` : '此地区的匪患，从此清尽。'}`,
-        lines: [`${city.region}匪患 ${info.cleared + 1}/${info.total}`, `银钱 +${silver} 两`, '声望 +2'],
+        lines: [`${city.region}匪患 ${info.cleared + 1}/${info.total}`, `银钱 +${silver} 两`, `部曲 -${loss} 人`, '声望 +2'],
       };
     } else {
-      const loss = Math.max(3, Math.round(S.totalTroops(st) * 0.04));
-      const units = st.army.units;
-      let left = loss;
-      units.forEach((u) => {
-        const take = Math.min(u.size, left);
-        u.size -= take;
-        left -= take;
-      });
-      st.army.units = units.filter((u) => u.size > 0);
+      const loss = applyLoss(U.rand(0.055, 0.095) * (1 - armor / 320));
       st.player.health = U.clamp(st.player.health - U.randInt(2, 6), 0, st.player.healthMax);
       S.addLog(st, `【剿匪】${city.region}匪寨据险而守，你折损 ${loss} 人，暂退。`, 'danger');
       result = {

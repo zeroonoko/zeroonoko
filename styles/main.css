@@ -5152,3 +5152,56 @@ body.reduce-motion *::after {
   font-family: var(--sans); font-size: 8px; font-style: normal; letter-spacing: .1em;
   vertical-align: 1px;
 }
+
+/* 国灭与一统动画 */
+.world-anim {
+  position: fixed; inset: 0; z-index: 190; display: grid; place-items: center;
+  pointer-events: none; opacity: 0; background: rgba(8, 9, 7, .56);
+  transition: opacity .5s ease; overflow: hidden;
+}
+.world-anim.is-open { opacity: 1; pointer-events: auto; }
+.world-anim.is-leaving { opacity: 0; transition: opacity .42s ease; }
+.world-anim-ink {
+  position: absolute; inset: -20%;
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(196,170,109,.16), transparent 34%),
+    radial-gradient(ellipse at 28% 70%, rgba(126,58,44,.2), transparent 38%),
+    linear-gradient(135deg, rgba(9,12,9,.96), rgba(20,22,15,.92));
+  animation: worldInk 7s ease-in-out infinite alternate;
+}
+.world-anim-body {
+  position: relative; z-index: 1; min-width: min(78vw, 460px); padding: 38px 34px 32px;
+  text-align: center; border: 1px solid rgba(196,170,109,.38);
+  background: rgba(13,16,12,.88); box-shadow: 0 32px 90px rgba(0,0,0,.62);
+  animation: worldBody .7s cubic-bezier(.2,.8,.2,1) both;
+}
+.world-anim-kicker {
+  display: block; color: #a38d67; font-family: var(--sans); font-size: 9px;
+  letter-spacing: .32em;
+}
+.world-anim-seal {
+  display: grid; place-items: center; width: 74px; height: 74px; margin: 18px auto 8px;
+  color: #e2cf9e; font-family: var(--serif); font-size: 38px; line-height: 1;
+  border: 3px double rgba(196,170,109,.72); border-radius: 5px;
+  background: radial-gradient(circle at 50% 35%, rgba(196,170,109,.16), transparent 70%);
+  box-shadow: 0 0 34px rgba(196,170,109,.14);
+}
+.faction-fall .world-anim-seal { color: var(--fall-color, #c0a56e); border-color: var(--fall-color, rgba(196,170,109,.72)); }
+.world-anim-body h2 {
+  margin: 8px 0 4px; color: #e1cc9e; font-family: var(--serif);
+  font-size: clamp(30px, 5vw, 46px); font-weight: 500; letter-spacing: .12em;
+}
+.world-anim-body p { max-width: 380px; margin: 12px auto 8px; color: #b8aa8e; font-family: var(--serif); font-size: 13px; line-height: 1.9; }
+.world-anim-body small { display: block; margin-top: 18px; color: #736b5c; font-family: var(--sans); font-size: 9px; letter-spacing: .12em; }
+.world-anim.unification .world-anim-ink {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(245,218,144,.34), transparent 32%),
+    radial-gradient(ellipse at 20% 80%, rgba(148,94,48,.28), transparent 42%),
+    linear-gradient(135deg, #14160f, #2b2416 58%, #100f0b);
+}
+.world-anim.unification .world-anim-seal { color: #f1d48c; border-color: rgba(241,212,140,.9); box-shadow: 0 0 52px rgba(241,212,140,.24); }
+@keyframes worldBody { from { transform: translateY(16px) scale(.97); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes worldInk { from { transform: scale(1) rotate(0deg); } to { transform: scale(1.08) rotate(1.2deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .world-anim-ink, .world-anim-body { animation: none; }
+}

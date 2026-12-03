@@ -263,6 +263,8 @@
         erzhuTriggered: false,
         erzhuCouncilDone: false,
         erzhuChoices: {},
+        factionFallQueue: [],
+        unified: false,
         liuzhenActive: false,
         hebeiActive: false,
         guanlongActive: false,
@@ -1816,6 +1818,7 @@
     const grain = U.sum(cities, (c) => c.granary);
     let power = U.sum(cities, (c) => c.garrison * 1 + c.population * 0.03 + c.granary * 0.01 + c.wall * 5);
     if (factionId === st.player.faction) power += S.totalTroops(st) * 1.5;
+    else power *= 1.25;
     const faction = S.faction(st, factionId);
     if (faction?.boss) power *= faction.powerMult || 1.5;
     return {
@@ -1866,6 +1869,50 @@
       cityList: cities,
     };
   };
+  S.factionDestroyed = function (st, factionId, city) {
+    if (!st || !factionId) return null;
+    if (st.cities.some((c) => c.faction === factionId)) return null;
+    const faction = S.faction(st, factionId);
+    if (!faction || faction.destroyedDay != null) return null;
+    faction.active = false;
+    faction.destroyedDay = S.dayIndex(st);
+    st.world.activeFactions = (st.world.activeFactions || []).filter((id) => id !== factionId);
+    const entry = {
+      id: factionId,
+      name: faction.name || factionId,
+      seal: faction.seal || (faction.name || '?').slice(0, 1),
+      color: faction.color || '#8a7660',
+      day: faction.destroyedDay,
+      date: S.dateText(st),
+      city: city?.name || '',
+    };
+    st.world.factionFallQueue = st.world.factionFallQueue || [];
+    st.world.factionFallQueue.push(entry);
+    st.world.lastFactionFall = entry;
+    S.addWorldLog(st, `【国灭】${entry.name}失尽城池，旗号就此断绝。`);
+    S.addChronicle(st, `${entry.name}亡。`, 'major');
+    U.bus.emit('factionDestroyed', { st, faction, city, entry });
+    return entry;
+  };
+
+  S.checkUnification = function (st) {
+    if (!st || st.world.unified) return false;
+    const all = st.cities.length;
+    if (!all) return false;
+    const owned = st.cities.filter((c) => c.faction === 'player' || c.governor === 'player').length;
+    if (owned < all) return false;
+    st.world.unified = true;
+    st.world.unifiedDay = S.dayIndex(st);
+    st.story.flags = st.story.flags || {};
+    st.story.flags.unified = true;
+    st.ui.unificationShown = false;
+    S.addWorldLog(st, '【一统】天下城池尽入你手，海内一统。');
+    S.addChronicle(st, '天下归一，海内一统。', 'major');
+    S.remember(st, '你走到了天下的尽头：所有城池都插上了你的旗。');
+    U.bus.emit('unified', { st });
+    return true;
+  };
+
   S.setCityFaction = function (st, cityId, factionId) {
     const city = S.getCity(st, cityId);
     if (!city) return false;
@@ -1881,6 +1928,8 @@
     U.bus.emit('cityChanged', { st, city, oldFaction: old });
     S.checkCapitalFall(st, city, old, factionId);
     if (old === 'erzhu') S.checkErzhuCollapse(st, city.id);
+    S.factionDestroyed(st, old, city);
+    S.checkUnification(st);
     return true;
   };
   S.activateFaction = function (st, factionId) {
@@ -2540,6 +2589,25 @@
     return U.clamp(Math.round(chance), 5, 88);
   };
 
+  S.independentReliefCapacity = function (st) {
+    if (!S.isIndependentFaction(st)) return 0;
+    const total = Math.max(0, (st.resources.silver || 0) + (st.resources.grain || 0));
+    return Math.floor(total / 2);
+  };
+
+  S.spendReliefResources = function (st, soldiers) {
+    const need = Math.max(1, Math.ceil((Number(soldiers) || 0) * 2));
+    const silver = Math.max(0, st.resources.silver || 0);
+    const grain = Math.max(0, st.resources.grain || 0);
+    const total = silver + grain;
+    if (total < need) return false;
+    const silverCost = Math.min(silver, Math.ceil(need * (silver / total)));
+    const grainCost = Math.max(0, need - silverCost);
+    st.resources.silver = Math.max(0, silver - silverCost);
+    st.resources.grain = Math.max(0, grain - grainCost);
+    return true;
+  };
+
   S.aidCandidates = function (st) {
     if (!S.isIndependentFaction(st)) return [];
     return Object.values(st.factions || {})
@@ -2642,7 +2710,7 @@
     if (!factionId || st.world.pendingDefense) return null;
     const wars = (st.world.wars || []).filter((w) => w[0] === factionId || w[1] === factionId);
     if (!wars.length) return null;
-    if (!opts.force && !U.chance(opts.chance != null ? opts.chance : 32)) return null;
+    if (!opts.force && !U.chance(opts.chance != null ? opts.chance : 42)) return null;
 
     const candidates = [];
     st.cities.forEach((city) => {
@@ -2660,7 +2728,7 @@
     const city = pick.city;
     const enemyFaction = pick.enemyFaction;
     const stats = S.factionStats(st, enemyFaction);
-    const enemySize = Math.max(300, Math.round(stats.troops * U.rand(0.18, 0.32)));
+    const enemySize = Math.max(300, Math.round(stats.troops * U.rand(0.22, 0.38) * 1.3));
     const leader = S.faction(st, enemyFaction)?.liege || '敌军主将';
 
     if (st.locationId === city.id) {
@@ -3561,6 +3629,8 @@
     S.addChronicle(st, `${city.name}易帜。`, 'map');
     S.checkCapitalFall(st, city, oldFaction, newFaction);
     if (oldFaction === 'erzhu') S.checkErzhuCollapse(st, city.id);
+    S.factionDestroyed(st, oldFaction, city);
+    S.checkUnification(st);
     const commanderyCascade = newFaction === 'player' && st.player.faction === 'player' && city.seat
       ? S.triggerCommanderySurrender(st, city)
       : null;
@@ -3577,7 +3647,10 @@
     return Math.max(0, Math.floor(city.granary / S.cityDailyConsumption(city)));
   };
   S.cityDefensePower = function (city) {
-    return Math.round(city.garrison * (0.65 + city.wall / 140) * (0.55 + city.morale / 160) * (1 + city.support / 400));
+    const base = city.garrison * (0.65 + city.wall / 140) * (0.55 + city.morale / 160) * (1 + city.support / 400);
+    const own = city.faction === 'player' || city.governor === 'player'
+      || (BW.state && city.faction === BW.state.player.faction);
+    return Math.round(base * (own ? 1 : 1.18));
   };
   S.playerFieldPower = function (st, forceSize) {
     const troops = forceSize != null ? Math.max(0, Math.round(Number(forceSize) || 0)) : S.totalTroops(st);
@@ -3745,6 +3818,8 @@
     st.player.joinedOnce = !!(st.player.joinedOnce || st.court.liege);
     st.court.appointment = st.court.appointment || '';
     st.world.suppression = st.world.suppression || null;
+    st.world.factionFallQueue = st.world.factionFallQueue || [];
+    st.world.unified = !!st.world.unified;
     st.world.erzhuCouncilDone = !!st.world.erzhuCouncilDone;
     st.world.erzhuChoices = st.world.erzhuChoices || {};
     // 修复旧存档里“投了六镇却仍是魏臣”的对齐错误。

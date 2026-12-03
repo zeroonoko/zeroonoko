@@ -281,10 +281,11 @@
       const seed = U.rng(`${Date.now()}:${i}:${spec.enemyLeader || ''}`);
       const tension = st.world.tension || 20;
       const base = BW.UNIT_TYPES[type].base;
-      const training = U.clamp(35 + Math.round(tension * 0.3) + (spec.enemyTraining || 0) + Math.round(seed() * 12), 10, 90);
-      const atk = U.clamp(Math.round(base.atk + training * 0.14 + (spec.enemyBonus || 0) + seed() * 3), 8, 90);
-      const def = U.clamp(Math.round(base.def + training * 0.1 + (spec.enemyBonus || 0) + seed() * 3), 5, 90);
-      const armor = U.clamp(Math.round(16 + training * 0.28 + (city ? city.wall * 0.1 : 0) + (spec.enemyArmor || 0) + seed() * 8), 0, 92);
+      const aiBoost = spec.enemyFaction && spec.enemyFaction !== st.player.faction ? 1.14 : 1;
+      const training = U.clamp(35 + Math.round(tension * 0.3) + (spec.enemyTraining || 0) + Math.round(seed() * 12) + (aiBoost > 1 ? 7 : 0), 10, 92);
+      const atk = U.clamp(Math.round((base.atk + training * 0.14 + (spec.enemyBonus || 0) + seed() * 3) * aiBoost), 8, 96);
+      const def = U.clamp(Math.round((base.def + training * 0.1 + (spec.enemyBonus || 0) + seed() * 3) * aiBoost), 5, 96);
+      const armor = U.clamp(Math.round((16 + training * 0.28 + (city ? city.wall * 0.1 : 0) + (spec.enemyArmor || 0) + seed() * 8) * aiBoost), 0, 96);
       const morale = U.clamp(Math.round((spec.enemyMorale != null ? spec.enemyMorale : (city ? city.morale : 60)) + seed() * 6 - (spec.enemyWeakened ? 8 : 0)), 8, 100);
       const leader = spec.enemyLeader || (faction ? faction.liege : '敌军');
       const names = count > 1 ? ['前部', '左翼', '中军'] : ['军'];
@@ -1171,11 +1172,34 @@
     };
     siege = s;
     B.active = true;
+    const reliefCapacity = S.independentReliefCapacity(st);
+    if (reliefCapacity > s.enemyTroops && S.spendReliefResources(st, s.enemyTroops)) {
+      independentReliefWithdraw(s, reliefCapacity);
+      return;
+    }
     city.siege = { attacker: attackerFaction, mode: 'defense', days: 0, since: S.dayIndex(st) };
     addSiegeLog(s, `敌军围城。${S.faction(st, attackerFaction)?.name || '敌军'}约 ${U.fmtInt(s.enemyTroops)} 人，围住${city.name}。`, 'danger');
     addSiegeLog(s, `城中守军 ${U.fmtInt(city.garrison)} 人，存粮可支 ${S.citySupplyDays(city)} 日。`, 'system');
     renderSiege(s);
   };
+
+  function independentReliefWithdraw(s, capacity) {
+    const st = s.st;
+    const city = s.city;
+    s.busy = false;
+    city.siege = null;
+    addSiegeLog(s, `你以钱粮募得 ${U.fmtInt(capacity)} 人。${S.faction(st, s.attackerFaction)?.name || '围城敌军'}见城中援军骤增，连夜拔营退去。`, 'victory');
+    s.subpanel = {
+      type: 'message', eyebrow: '募 兵 · 解 围', title: '敌军自退',
+      text: `府库钱粮尽出，城中一夜之间竖起无数新旗。${S.faction(st, s.attackerFaction)?.name || '围城敌军'}探知城中募兵已多于围城之众，不愿硬拼，收兵退去。${city.name}保住了。`,
+      lines: [`募兵 ${U.fmtInt(capacity)} 人`, '围城敌军退去', `钱粮支出 ${U.fmtInt(Math.ceil(s.enemyTroops * 2))}`],
+      closeLabel: '收兵回城',
+    };
+    s.subpanel.afterClose = () => closeSiege(s, { ended: true });
+    S.addChronicle(st, `${city.name}以钱粮募兵，${S.faction(st, s.attackerFaction)?.name || '围城敌军'}退兵。`, 'defense');
+    S.save(st);
+    renderSiege(s);
+  }
 
   function findBesieger(st, city) {
     const neighbours = BW.ROAD_ADJ[city.id] || [];
@@ -2223,6 +2247,13 @@
 
   async function defenseRelief(s) {
     const st = s.st;
+    if (S.isIndependentFaction(st)) {
+      const capacity = S.independentReliefCapacity(st);
+      if (capacity > s.enemyTroops && S.spendReliefResources(st, s.enemyTroops)) {
+        independentReliefWithdraw(s, capacity);
+        return;
+      }
+    }
     if (st.resources.silver < 40) return;
     st.resources.silver -= 40;
     st.stats.moneySpent += 40;
@@ -2231,7 +2262,10 @@
     advanceSiegeDays(s, 3);
     const ownPower = S.factionPower(st, st.player.faction);
     const enemyPower = S.factionPower(st, s.attackerFaction);
-    const chance = U.clamp(22 + (ownPower / Math.max(1, enemyPower)) * 18 + (st.court.favor || 0) * 0.2, 12, 72);
+    const capacity = S.independentReliefCapacity(st);
+    const chance = S.isIndependentFaction(st)
+      ? U.clamp(10 + (capacity / Math.max(1, s.enemyTroops)) * 58, 8, 72)
+      : U.clamp(22 + (ownPower / Math.max(1, enemyPower)) * 18 + (st.court.favor || 0) * 0.2, 12, 72);
     if (U.chance(chance)) {
       s.city.morale = U.clamp(s.city.morale + 18, 0, 100);
       addSiegeLog(s, '援军到了！尘头从东面升起，敌军开始后撤。', 'victory');
@@ -2271,6 +2305,7 @@
     city.siege = null;
     city.faction = s.attackerFaction;
     city.governor = null;
+    S.factionDestroyed(st, st.player.faction, city);
     // 移到相邻友城
     const friendly = (BW.ROAD_ADJ[city.id] || []).map((e) => S.getCity(st, e.to)).find((c) => c && c.faction === st.player.faction && c.id !== city.id);
     if (friendly) {
@@ -2304,6 +2339,7 @@
     city.support = U.clamp(city.support - 6, 0, 100);
     st.player.fame = Math.max(0, st.player.fame - 2);
     S.adjustUnitMorale(st, -4);
+    S.factionDestroyed(st, st.player.faction, city);
     if (friendly) {
       st.previousLocationId = st.locationId;
       st.locationId = friendly.id;
@@ -2330,6 +2366,7 @@
     city.governor = null;
     city.garrison = 300;
     city.siege = null;
+    S.factionDestroyed(st, st.player.faction, city);
     const fate = st.player.health < 25 ? '你被押入囚车。' : '你带着亲随出城，被软禁在营中。';
     s.subpanel = {
       type: 'message', eyebrow: '开 城', title: '城门开了',
