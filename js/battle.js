@@ -1480,6 +1480,7 @@
             ${factorBar('兵力对比', a.factors.troops, 42, 'troops')}
             ${factorBar('守军士气', a.factors.morale, 26, 'morale')}
             ${factorBar('城中存粮', a.factors.food, 20, 'food')}
+            ${factorBar('守将猜忌', a.factors.suspicion, 15, 'suspicion')}
             ${factorBar('势力威慑', a.factors.size, 12, 'size')}
             ${factorBar('你的声望', a.factors.reputation, 12, 'rep')}
             ${factorBar('许诺重赏', a.factors.reward, 16, 'gold')}
@@ -1491,9 +1492,12 @@
         <div class="surrender-facts">
           <span>攻方兵力 <b>${U.fmtInt(a.fieldPower)}</b></span>
           <span>守方战力 <b>${U.fmtInt(a.defensePower)}</b></span>
+          <span>守将 <b>${esc(a.commander?.name || '未知')} · 猜忌 ${a.commander?.suspicion || 0}</b></span>
+          <span>粮尽 <b>${a.starved ? '是' : '否'}</b></span>
           <span>势力之比 <b>${a.factionRatio}</b></span>
           <span>降意 <b>${a.score}/100</b></span>
           <span>阈值 <b>${a.threshold}</b></span>
+          <span>状态 <b>${a.starved ? '粮尽' : a.suspected ? '守将见疑' : '守备尚固'}</b></span>
         </div>
         <div class="surrender-options">
           <button class="btn btn-ghost" data-surrender="plain">遣使陈说利害 <small>不额外花费</small></button>
@@ -1811,6 +1815,9 @@
       if (BW.UI) BW.UI.toast('银钱不足。', 'warn');
       return;
     }
+    // 收买与内应会制造“守将被上面猜忌”的假象，否则普通劝降成算很低。
+    if (mode === 'bribe') S.adjustCityCommanderSuspicion(st, city, 18);
+    if (mode === 'spy') S.adjustCityCommanderSuspicion(st, city, 24);
     const a = S.surrenderAssessment(st, city, {
       reward,
       bribe,

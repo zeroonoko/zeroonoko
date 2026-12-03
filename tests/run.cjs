@@ -856,6 +856,28 @@ function rebelSetup(st) {
     assert.strictEqual(st.player.successions, 1);
   });
 
+  await test('普通劝降成算低，守将见疑或粮尽才会大增', () => {
+    const st = newGame();
+    const city = S.getCity(st, 'woye');
+    city.faction = 'liang';
+    city.governor = null;
+    city.garrison = 800;
+    city.granary = 5000;
+    const normal = S.surrenderAssessment(st, city, { forceSize: 300 });
+    assert.ok(normal.chance <= 44);
+    assert.strictEqual(normal.suspected, false);
+    city.commanderSuspicion = 80;
+    const suspected = S.surrenderAssessment(st, city, { forceSize: 300 });
+    assert.strictEqual(suspected.suspected, true);
+    assert.ok(suspected.chance > normal.chance);
+    city.granary = 0;
+    const starved = S.surrenderAssessment(st, city, { forceSize: 300 });
+    assert.strictEqual(starved.starved, true);
+    assert.ok(starved.chance >= 76);
+    assert.ok(S.armorAttackMultiplier(100) > S.armorAttackMultiplier(0));
+    assert.ok(S.armorDefenseMultiplier(100) > S.armorDefenseMultiplier(0));
+  });
+
   await test('北朝会分裂为东西魏，并继续演化为北齐北周', () => {
     const st = newGame();
     assert.strictEqual(S.splitNorthernWei(st, 'east').ok, true);

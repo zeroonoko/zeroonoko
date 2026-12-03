@@ -992,7 +992,7 @@
     const armor = army.units.reduce((n, u) => n + (u.armor || 0) * (u.size || 0), 0) / troops;
     const bonus = S.generalBonus(st, army.generalId);
     return Math.round(troops * (0.62 + morale / 240) * (1 + bonus.attack + bonus.defense * 0.4)
-      * (1 + armor / 500));
+      * (1 + armor / 280));
   };
 
   S.factionControlsCity = function (st, cityId) {
@@ -1100,7 +1100,7 @@
     const armor = units.reduce((n, u) => n + (u.armor || 0) * (u.size || 0), 0) / Math.max(1, troops);
     const bonus = S.generalBonus(st, army.generalId);
     const power = Math.max(1, Math.round(troops * (0.62 + morale / 240)
-      * (1 + bonus.attack + bonus.defense * 0.4) * (1 + armor / 500) * 1.02));
+      * (1 + bonus.attack + bonus.defense * 0.4) * (1 + armor / 280) * 1.02));
     const defense = Math.max(1, S.cityDefensePower(city));
     const ratio = power / defense;
     const winChance = U.clamp(Math.round(12 + (ratio - 0.6) * 52), 8, 92);
@@ -1659,11 +1659,11 @@
   };
 
   S.armorAttackMultiplier = function (armor) {
-    return 1 + U.clamp(armor || 0, 0, 100) / 280;
+    return 1 + U.clamp(armor || 0, 0, 100) / 185;
   };
 
   S.armorDefenseMultiplier = function (armor) {
-    return 1 + U.clamp(armor || 0, 0, 100) / 220;
+    return 1 + U.clamp(armor || 0, 0, 100) / 145;
   };
 
   S.upgradeUnitArmor = function (st, unitId) {
@@ -2012,6 +2012,9 @@
     if (!city) return false;
     const old = city.faction;
     city.faction = factionId;
+    city.commanderName = null;
+    city.commanderSuspicion = null;
+    city.commanderLoyalty = null;
     S.activateFaction(st, factionId);
     if (factionId === 'player') {
       city.governor = 'player';
@@ -3953,6 +3956,9 @@
     const oldFaction = city.faction;
     const oldGarrison = city.garrison;
     city.faction = newFaction;
+    city.commanderName = null;
+    city.commanderSuspicion = null;
+    city.commanderLoyalty = null;
     city.governor = opts.governor !== undefined
       ? opts.governor
       : newFaction === 'player' ? 'player' : null;
@@ -4000,8 +4006,51 @@
     const troops = forceSize != null ? Math.max(0, Math.round(Number(forceSize) || 0)) : S.totalTroops(st);
     if (!troops) return 0;
     const generalPower = S.generalBonus(st).power;
-    return Math.round(troops * (0.55 + S.armyMorale(st) / 170) * (0.7 + S.avgTraining(st) / 250) * (1 + st.player.martial / 300) * (1 + generalPower));
+    const all = st.army.units || [];
+    const total = all.reduce((n, u) => n + (u.size || 0), 0);
+    const armor = total ? all.reduce((n, u) => n + (u.armor || 0) * (u.size || 0), 0) / total : 0;
+    return Math.round(troops * (0.55 + S.armyMorale(st) / 170) * (0.7 + S.avgTraining(st) / 250)
+      * (1 + st.player.martial / 300) * (1 + generalPower) * (1 + armor / 300));
   };
+  S.resetCityCommander = function (city) {
+    if (!city) return;
+    city.commanderName = null;
+    city.commanderSuspicion = null;
+    city.commanderLoyalty = null;
+  };
+
+  S.cityCommander = function (st, city) {
+    if (!city) return null;
+    if (city.faction === 'player' || city.governor === 'player') {
+      return { name: st.player?.name || '守将', suspicion: 0, loyalty: 100, player: true };
+    }
+    if (!city.commanderName) {
+      const rng = U.rng(`city-command:${city.id}:${city.faction || 'wei'}`);
+      city.commanderName = GENERAL_SURNAMES[Math.floor(rng() * GENERAL_SURNAMES.length)]
+        + GENERAL_GIVEN[Math.floor(rng() * GENERAL_GIVEN.length)];
+    }
+    if (city.commanderSuspicion == null) {
+      const rng = U.rng(`city-suspicion:${city.id}:${city.faction || 'wei'}`);
+      city.commanderSuspicion = U.clamp(Math.round(4 + rng() * 48 + Math.max(0, (st.world?.chaos || 0) - 35) * 0.16), 0, 90);
+    }
+    if (city.commanderLoyalty == null) {
+      const rng = U.rng(`city-loyalty:${city.id}:${city.faction || 'wei'}`);
+      city.commanderLoyalty = U.clamp(Math.round(48 + rng() * 40), 20, 100);
+    }
+    return {
+      name: city.commanderName,
+      suspicion: Math.round(city.commanderSuspicion),
+      loyalty: Math.round(city.commanderLoyalty),
+    };
+  };
+
+  S.adjustCityCommanderSuspicion = function (st, city, amount) {
+    if (!city) return 0;
+    S.cityCommander(st, city);
+    city.commanderSuspicion = U.clamp((city.commanderSuspicion || 0) + (Number(amount) || 0), 0, 100);
+    return city.commanderSuspicion;
+  };
+
   S.surrenderAssessment = function (st, city, offer = {}) {
     const troops = offer.forceSize != null ? Math.max(0, Math.round(Number(offer.forceSize) || 0)) : S.totalTroops(st);
     const fieldPower = S.playerFieldPower(st, troops);
@@ -4013,28 +4062,39 @@
     const factionRatio = enemyStats.power / Math.max(1, ownStats.power);
     const moraleLow = 100 - city.morale;
     const foodLow = U.clamp(100 - (supplyDays / 90) * 100, 0, 100);
-    const ratioFactor = U.clamp((ratio - 0.35) * 58, 0, 42);
-    const moraleFactor = U.clamp(moraleLow * 0.26, 0, 26);
-    const foodFactor = U.clamp(foodLow * 0.2, 0, 20);
-    const sizeFactor = U.clamp((1 - U.clamp(factionRatio, 0.3, 3) / 3) * 12, 0, 12);
-    const reputation = U.clamp(st.player.fame * 0.08 + st.army.victories * 1.2, 0, 12);
+    const commander = S.cityCommander(st, city);
+    const suspected = !!commander && commander.suspicion >= 60;
+    const starved = supplyDays <= 0 || city.granary <= 0;
+    const ratioFactor = U.clamp((ratio - 0.35) * 42, 0, 30);
+    const moraleFactor = U.clamp(moraleLow * 0.18, 0, 18);
+    const foodFactor = U.clamp(foodLow * 0.24, 0, 22);
+    const sizeFactor = U.clamp((1 - U.clamp(factionRatio, 0.3, 3) / 3) * 8, 0, 8);
+    const reputation = U.clamp(st.player.fame * 0.05 + st.army.victories * 0.8, 0, 8);
     const rewardValue = offer.reward || 0;
-    const rewardFactor = U.clamp(rewardValue * 0.035, 0, 16);
-    const deception = offer.deceive ? U.clamp(st.player.cunning * 0.09, 0, 9) : 0;
+    const rewardFactor = U.clamp(rewardValue * 0.022, 0, 10);
+    const deception = offer.deceive ? U.clamp(st.player.cunning * 0.06, 0, 6) : 0;
     const bribe = offer.bribe || 0;
-    const bribeFactor = U.clamp(bribe / 22, 0, 10);
-    const spy = offer.spy ? 10 : 0;
-    const gearFactor = U.clamp((Number(offer.siegeGear) || 0) * 0.08, 0, 8);
+    const bribeFactor = U.clamp(bribe / 30, 0, 8);
+    const spy = offer.spy ? 7 : 0;
+    const gearFactor = U.clamp((Number(offer.siegeGear) || 0) * 0.06, 0, 6);
     const wallPenalty = U.clamp(city.wall * 0.05, 0, 6);
+    const suspicionFactor = U.clamp((commander?.suspicion || 0) * 0.16, 0, 15);
     const score = U.clamp(
-      Math.round(8 + ratioFactor + moraleFactor + foodFactor + sizeFactor + reputation + rewardFactor + deception + bribeFactor + spy + gearFactor - wallPenalty),
+      Math.round(5 + ratioFactor + moraleFactor + foodFactor + sizeFactor + reputation
+        + rewardFactor + deception + bribeFactor + spy + gearFactor + suspicionFactor - wallPenalty),
       0,
       100
     );
-    const threshold = 55;
-    let chance = U.clamp(Math.round((score - threshold) * 2.1 + 16), 2, 94);
-    if (supplyDays <= 0) chance = Math.max(chance, 82);
-    if (city.morale < 20) chance = Math.max(chance, 78);
+    const threshold = 68;
+    let chance;
+    if (starved) {
+      chance = U.clamp(Math.round(76 + (score - threshold) * 0.32 + (suspected ? 5 : 0)), 76, 96);
+    } else if (suspected) {
+      chance = U.clamp(Math.round(38 + (score - threshold) * 0.9 + suspicionFactor * 0.5), 28, 82);
+    } else {
+      chance = U.clamp(Math.round(4 + (score - threshold) * 0.82), 2, 38);
+      if (city.morale < 20) chance = Math.min(44, chance + 3);
+    }
     if (city.faction === 'player') chance = 0;
     return {
       score,
@@ -4045,6 +4105,9 @@
       defensePower,
       supplyDays,
       factionRatio: U.round(factionRatio, 2),
+      commander,
+      suspected,
+      starved,
       factors: {
         troops: Math.round(ratioFactor),
         morale: Math.round(moraleFactor),
@@ -4055,6 +4118,7 @@
         deception: Math.round(deception),
         bribe: Math.round(bribeFactor),
         spy: Math.round(spy),
+        suspicion: Math.round(suspicionFactor),
         wall: -Math.round(wallPenalty),
       },
       enemyStats,
