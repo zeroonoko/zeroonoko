@@ -29,9 +29,9 @@
     },
     march: {
       id: 'march', seal: '行', label: '行军', days: 0, category: '军务',
-      desc: '沿驿道前往已知城池。行军消耗时间与粮秣。',
+      desc: '沿驿道前往本势力控制或邻近的城池。行军消耗时间与粮秣。',
       can(st) {
-        if (st.knownCities.length <= 1) return { ok: false, reason: '舆图尚未展开' };
+        if (A.travelOptions(st).length === 0) return { ok: false, reason: '本势力控制范围附近暂无可走的路' };
         return { ok: true };
       },
     },
@@ -458,8 +458,10 @@
       .filter((id) => id !== st.locationId)
       .map((id) => {
         const city = S.getCity(st, id);
+        if (!city || !S.factionControlsCity(st, id)) return null;
+        if (!S.isNearFactionTerritory(st, id)) return null;
         const path = S.findPath(st, st.locationId, id);
-        if (!path) return null;
+        if (!path || !S.pathWithinFactionReach(st, path.path)) return null;
         const cost = S.travelCost(st, path);
         return {
           city,
@@ -501,9 +503,9 @@
     st.knownCities.forEach((id) => {
       if (id === st.locationId) return;
       const dest = S.getCity(st, id);
-      if (!dest) return;
+      if (!dest || !S.isNearFactionTerritory(st, id)) return;
       const path = S.findPath(st, st.locationId, id);
-      if (!path) return;
+      if (!path || !S.pathWithinFactionReach(st, path.path)) return;
       const destMarket = S.market(st, dest);
       let best = null;
       Object.values(BW.GOODS).forEach((good) => {
@@ -563,7 +565,7 @@
     }
     st.resources.silver -= invested + guardWage;
     st.stats.moneySpent += invested + guardWage;
-    const travel = S.travelTo(st, destId);
+    const travel = S.travelTo(st, destId, { allowForeign: true });
     if (!travel.ok) {
       st.resources.silver += invested + guardWage;
       BW.UI.toast(travel.reason, 'warn');

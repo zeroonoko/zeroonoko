@@ -715,11 +715,16 @@
     if (!city) return { ok: false, reason: '没有这座城。' };
     if (!st.knownCities.includes(city.id)) return { ok: false, reason: '尚未探明此城。' };
     const friendly = city.faction === st.player.faction || city.governor === 'player' || city.faction === 'player';
+    if (!S.isNearFactionTerritory(st, city.id)) {
+      return { ok: false, reason: '只能前往本势力控制城池或与其邻近的城池。' };
+    }
     if (!friendly && !S.controlsGrainRoute(st, d.locationId, city.id)) {
-      return { ok: false, reason: '只能进攻粮道相邻的敌城；先控制道路与粮秣。' };
+      return { ok: false, reason: '只能进攻本势力控制范围附近的相邻敌城。' };
     }
     const path = S.findPath(st, d.locationId, city.id);
-    if (!path) return { ok: false, reason: '没有可走的道路。' };
+    if (!path || !S.pathWithinFactionReach(st, path.path)) {
+      return { ok: false, reason: '粮道不通：行军路线必须经过本势力控制的邻近城池。' };
+    }
     if (!friendly && !S.isAtWar(st, st.player.faction, city.faction)) {
       S.declareWar(st, st.player.faction, city.faction, `${st.player.name}的别部向${city.name}进兵，${S.faction(st, city.faction)?.name || city.faction}与之交恶。`);
     }
@@ -872,15 +877,48 @@
       * (1 + armor / 500));
   };
 
+  S.factionControlsCity = function (st, cityId) {
+    const city = S.getCity(st, cityId);
+    if (!city) return false;
+    return city.faction === st.player.faction || city.governor === 'player';
+  };
+
+  S.isNearFactionTerritory = function (st, cityId) {
+    const city = S.getCity(st, cityId);
+    if (!city) return false;
+    if (S.factionControlsCity(st, city.id)) return true;
+    return (BW.ROAD_ADJ[city.id] || []).some((e) => S.factionControlsCity(st, e.to));
+  };
+
+  S.pathWithinFactionReach = function (st, path) {
+    return !!path && path.length > 0 && path.every((id) => S.isNearFactionTerritory(st, id));
+  };
+
+  S.canTravelToNearTerritory = function (st, cityId, opts = {}) {
+    const city = S.getCity(st, cityId);
+    if (!city) return { ok: false, reason: '未知城池。' };
+    if (!st.knownCities.includes(cityId)) return { ok: false, reason: '你尚未探明此地。' };
+    if (!opts.allowForeign && !S.factionControlsCity(st, cityId)) {
+      return { ok: false, reason: '只能行军到本势力控制的城池。' };
+    }
+    if (!S.isNearFactionTerritory(st, cityId)) {
+      return { ok: false, reason: '只能前往本势力控制的邻近城池附近。' };
+    }
+    const path = S.findPath(st, st.locationId, cityId);
+    if (!path) return { ok: false, reason: '没有一条可走的驿道。' };
+    if (!S.pathWithinFactionReach(st, path.path)) {
+      return { ok: false, reason: '粮道不通：路线必须经过本势力控制的邻近城池。' };
+    }
+    return { ok: true, city, path };
+  };
+
   S.controlsGrainRoute = function (st, fromId, toId) {
     const from = S.getCity(st, fromId);
     const to = S.getCity(st, toId);
     if (!from || !to) return false;
     if (!st.knownCities.includes(to.id)) return false;
-    if (from.faction !== st.player.faction && from.governor !== 'player') return false;
-    if (to.faction === st.player.faction || to.governor === 'player') return false;
-    if (from.siege) return false;
-    if ((from.granary || 0) <= 0 || S.citySupplyDays(from) <= 0) return false;
+    if (!S.factionControlsCity(st, from.id)) return false;
+    if (!S.isNearFactionTerritory(st, to.id)) return false;
     return (BW.ROAD_ADJ[from.id] || []).some((e) => e.to === to.id);
   };
 
@@ -898,7 +936,7 @@
     else {
       if (!st.knownCities.includes(city.id)) reasons.push('尚未探明此城');
       if (city.faction === st.player.faction || city.governor === 'player') reasons.push('这是你自己的城池');
-      if (army && !S.controlsGrainRoute(st, army.locationId, city.id)) reasons.push('粮道未控，不能进攻此城');
+      if (army && !S.controlsGrainRoute(st, army.locationId, city.id)) reasons.push('目标不在本势力控制的邻近范围内，不能进攻');
     }
     return { ok: reasons.length === 0, reasons };
   };
@@ -2068,11 +2106,10 @@
     return { grain: pathInfo.days * grainPerDay, silver: 0, days: pathInfo.days };
   };
   S.travelTo = function (st, cityId, opts = {}) {
-    const city = S.getCity(st, cityId);
-    if (!city) return { ok: false, reason: '未知城池。' };
-    if (!st.knownCities.includes(cityId)) return { ok: false, reason: '你尚未探明此地。' };
-    const pathInfo = S.findPath(st, st.locationId, cityId);
-    if (!pathInfo) return { ok: false, reason: '没有一条可走的驿道。' };
+    const reach = S.canTravelToNearTerritory(st, cityId, opts);
+    if (!reach.ok) return reach;
+    const city = reach.city;
+    const pathInfo = reach.path;
     const cost = S.travelCost(st, pathInfo);
     if (st.resources.grain < cost.grain) return { ok: false, reason: `路上至少需 ${cost.grain} 石粮。` };
     if (st.player.health <= 8 && S.totalTroops(st) === 0) return { ok: false, reason: '你已虚弱不堪，走不了远路。' };

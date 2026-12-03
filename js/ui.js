@@ -930,7 +930,7 @@
       <section class="side-section city-actions">
         ${here ? '' : `<button class="btn btn-ghost btn-block" data-side-action="travel-city" data-city-id="${city.id}">行军至此</button>`}
         ${canAttack ? `<button class="btn btn-danger btn-block" data-side-action="open-siege" data-city-id="${city.id}">出兵攻城 <span>${atWar ? '已交战 · 围城' : '将宣战 · 围城'}</span></button>` : ''}
-        ${!here && adjacent && enemy ? `<p class="action-hint">此城就在驿路尽头。先率军抵达，再图攻城。</p>` : ''}
+        ${!here && adjacent && enemy ? `<p class="action-hint">此城就在驿路尽头。先控制本势力邻近城池，再图攻城。</p>` : ''}
         <button class="btn btn-text btn-block" data-side-action="focus-city" data-city-id="${city.id}">在舆图上定位</button>
       </section>`;
   };
@@ -2010,9 +2010,9 @@
       kicker: '舆 图 · 行 军',
       seal: '行',
       size: 'lg',
-      body: `<p class="modal-lead">你目前在${esc(S.currentCity(st).name)}。行军消耗时日与粮秣；穿过敌境或交战地带会更危险。抵达后会进入新的一月或新的一季，天下也可能已经变了。</p>
+      body: `<p class="modal-lead">你目前在${esc(S.currentCity(st).name)}。只能前往本势力控制城池，或与其驿道相邻的城池；路线必须经过本势力控制的邻近城池。行军消耗时日与粮秣，抵达后会推进时间。</p>
         <div class="travel-list">${html}</div>
-        <p class="modal-footnote">只有你已经探明的城池才在舆图上。若想开拓更远的道路，需先在剧情中得知地名。</p>`,
+        <p class="modal-footnote">更远的敌境与未控道路不会列出行军选项；要先夺取邻近城池，才能继续向外推进。</p>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">暂不启程</button></div>',
       onMount: (layer) => {
         layer.querySelectorAll('[data-travel]').forEach((b) => {
@@ -2129,7 +2129,7 @@
       kicker: '生 计 · 商 路',
       seal: '商',
       size: 'lg',
-      body: `<p class="modal-lead">你手上有 ${st.resources.silver} 两银、${st.resources.grain} 石粮。行商会结束在目的地，你需要自己找路回来。路上并不总是太平。</p>
+      body: `<p class="modal-lead">你手上有 ${st.resources.silver} 两银、${st.resources.grain} 石粮。行商只能前往本势力控制或与其邻近的城池，路线须经本势力控制的邻近城池；到目的地后需要自己找路回来。</p>
         ${S.currentCity(st) ? `<div class="grain-market-entry">
           <span><b>${esc(S.currentCity(st).name)}粮市</b><small>本地买粮、卖粮，不必押货远行</small></span>
           <button class="btn btn-ghost btn-sm" data-open-grain-market="1">入市</button>
@@ -2185,7 +2185,7 @@
       kicker: '军 府 · 一 战 定 局',
       seal: '征',
       size: 'lg',
-      body: `<p class="modal-lead">各军分驻不同城池，各有主帅。只能攻击驻地粮道相邻的敌城；攻城保留围城步骤，攻城器械装备度越高，强攻越容易。</p>
+      body: `<p class="modal-lead">各军分驻不同城池，各有主帅。只能攻击本势力控制范围附近的相邻敌城；攻城保留围城步骤，攻城器械装备度越高，强攻越容易。</p>
         <div class="campaign-army-tabs">${armyButtons}</div>
         <div class="campaign-army-panel" data-army-panel></div>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">按兵不动</button></div>',
@@ -2199,7 +2199,7 @@
           const commander = army.general ? `${army.general.name} · 统 ${army.general.command}` : '未设主帅';
           const head = `<div class="campaign-army-head"><span>${esc(city?.name || '驻地')}</span><b>${esc(army.name)}</b><em>${esc(commander)}</em></div>`;
           if (!targets.length) {
-            panel.innerHTML = `${head}<div class="side-empty compact"><h4>此军暂时无城可攻</h4><p>只能攻打驻地粮道相邻的敌城。先控制道路、保证城中有粮，或让此军移驻到前线。</p></div>`;
+            panel.innerHTML = `${head}<div class="side-empty compact"><h4>此军暂时无城可攻</h4><p>只能攻打本势力控制范围附近的相邻敌城。先夺取邻近城池，或让此军移驻到前线。</p></div>`;
             return;
           }
           const rows = targets.map((t) => {
@@ -2239,7 +2239,7 @@
     if (!S.isAtWar(st, st.player.faction, city.faction)) {
       const ok = await UI.confirm({
         title: '兵临城下',
-        text: `${army.name}（${army.general?.name || '无主帅'}）将进攻粮道相邻的${city.name}。攻城保留围城步骤；攻城器械 ${st.army.siegeGear || 0}%，装备度越高，强攻越容易。`,
+        text: `${army.name}（${army.general?.name || '无主帅'}）将进攻本势力控制范围附近的${city.name}。攻城保留围城步骤；攻城器械 ${st.army.siegeGear || 0}%，装备度越高，强攻越容易。`,
         confirmText: '进兵',
         cancelText: '再等一等',
         danger: true,
@@ -3001,7 +3001,7 @@
           </div>
           <p class="settings-note">存档保存在本机，不上传。重开一局会删除当前存档。</p>
         </div>
-        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.26</div>`,
+        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.27</div>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-setting-apply="1">保存设置</button></div>',
       onMount: (layer) => {
         let mode = s.aiMode;
@@ -3092,8 +3092,8 @@
           <section><span class="help-num">一</span><h4>从一个人开始</h4><p>你起初只是六镇戍卒或江左士人。先募兵、巡边或跑一趟商路，攒出第一支部曲和第一笔银粮。没有部曲，就没有攻城与自立的资格。募兵人数可以直接输入任意数字，受官身统兵上限限制；耗银耗粮按实际成军人数结算。</p></section>
           <section><span class="help-num">二</span><h4>粮、钱、忠心</h4><p>每月自动发军饷、吃军粮。缺饷会掉忠心与士气；忠心低到一定程度，部曲会在夜里逃散或哗变。所在城池可入粮市：按当月市价买粮或卖粮，买卖会改变城中仓廪与守军可支天数。行商时可自定随行人数：人多降风险，但每人要付工钱。每个地区的匪寨有固定股数，剿尽后不会无限再生；剿匪需要部曲与时间。整编俘虏会得到一队低忠心的兵，打散则更稳但少人。</p></section>
           <section><span class="help-num">三</span><h4>投主与猜疑</h4><p>投效一方可得官职与初始部曲，参与朝堂。在任时不能再投他人；辞官去职后可重新择主，但自立之后便不再以臣属身份投人。军功、兵权与自立倾向都会让主上猜疑。上策不一定是继续立功，行贿、表忠、献城、或者先下手为强，都能活命。</p></section>
-          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战法有突击、齐射、固守、诈败、鼓阵、死战和招降。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。主力与别部可在不同城池驻军、各设主帅；出击时选择具体军队，只能攻击驻地粮道相邻的敌城。攻城保留围城步骤，器械装备度越高，强攻越容易。</p></section>
-          <section><span class="help-num">五</span><h4>各军、粮道与攻城</h4><p>主力与别部可以在不同城池驻军，每支军队可单独任命主帅。出击时先选军队，只能攻击其驻地粮道相邻的敌城；城中无粮或道路被围便不能出击。攻城保留围城步骤，可围困、断粮、强攻、水攻或劝降。攻城器械装备度越高，强攻时守军城防优势越低，劝降也更容易。</p></section>
+          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战法有突击、齐射、固守、诈败、鼓阵、死战和招降。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。主力与别部可在不同城池驻军、各设主帅；出击时选择具体军队，只能攻击本势力控制范围附近的相邻敌城。攻城保留围城步骤，器械装备度越高，强攻越容易。</p></section>
+          <section><span class="help-num">五</span><h4>各军、控制范围与攻城</h4><p>主力与别部可以在不同城池驻军，每支军队可单独任命主帅。出击时先选军队，只能攻击本势力控制范围附近的相邻敌城。行商与行军也只能沿本势力控制的邻近城池推进，路线不能借道深入敌境。攻城保留围城步骤，可围困、断粮、强攻、水攻或劝降；攻城器械装备度越高，强攻时守军城防优势越低，劝降也更容易。</p></section>
           <section><span class="help-num">六</span><h4>劝降与许诺</h4><p>劝降看兵力对比、守军士气、存粮、势力大小、你的声望、许诺的赏赐与诈术。许了重赏却不兑现，天下人会记住；诈降一旦被识破，守军反而同仇敌忾。</p></section>
           <section><span class="help-num">七</span><h4>水攻与天时</h4><p>只有临水、低洼、正值汛期或暴雨的城池才能水攻。先筑堰蓄水，再决堤灌城；城墙、仓廪、士气与人口都会受损。水攻不分军民，也会让你失去民心。</p></section>
           <section><span class="help-num">八</span><h4>舆图会随剧情展开</h4><p>舆图只显示你已探明或当前阶段的城池。城池按州、郡、县、镇、关、牙帐分级；颜色是势力，金线是你的粮道，红叉是交战。点击城池可看人口、世家、青壮、粮产、存粮与驿路。</p></section>
