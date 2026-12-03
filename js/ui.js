@@ -159,6 +159,8 @@
   UI.bindCore = function () {
     byId('btn-new-game')?.addEventListener('click', () => UI.showCreate());
     byId('btn-continue')?.addEventListener('click', () => UI.continueGame());
+    byId('btn-load')?.addEventListener('click', () => UI.openArchives(BW.state));
+    byId('btn-archives')?.addEventListener('click', () => UI.openArchives(null));
     byId('btn-title-help')?.addEventListener('click', () => UI.showHelp());
     byId('btn-create-back')?.addEventListener('click', () => UI.showTitle());
     byId('btn-start-game')?.addEventListener('click', () => UI.startNewGame(false));
@@ -421,6 +423,150 @@
         window.setTimeout(() => UI.startAutoTimeline({ silent: true }), 700);
       }
     }
+  };
+
+  UI.archiveDate = function (data) {
+    if (!data?.date) return '未知年月';
+    return `${data.date.year}年${data.date.month}月`;
+  };
+
+  UI.archiveMeta = function (data) {
+    if (!data) return '空档案';
+    const faction = BW.FACTIONS[data.player?.faction]?.name || data.player?.faction || '无主';
+    const city = BW.CITY_BY_ID[data.locationId]?.name || '边地';
+    return `${data.player?.name || '无名'} · ${faction} · ${city} · ${UI.archiveDate(data)}`;
+  };
+
+  UI.loadArchived = function (data) {
+    if (!data) { UI.toast('此卷已损坏，读不出来。', 'danger'); return false; }
+    BW.state = data;
+    UI._gameOverShown = false;
+    UI.showGameScreen(data);
+    S.save(data);
+    UI.toast('旧卷已读，接着走。', 'success');
+    if (!data.story?.introDone) {
+      const intro = D.intro(data);
+      window.setTimeout(() => UI.openEvent(intro), 500);
+    } else if (data.ui?.autoTimeline) {
+      window.setTimeout(() => UI.startAutoTimeline({ silent: true }), 700);
+    }
+    return true;
+  };
+
+  UI.openArchives = function (st) {
+    const mainRaw = U.storage.get(BW.SAVE_KEY);
+    const backupRaw = U.storage.get(S.SAVE_BACKUP_KEY);
+    const readMeta = (raw) => {
+      if (!raw) return null;
+      try { return JSON.parse(raw); } catch (e) { return null; }
+    };
+    const mainData = readMeta(mainRaw);
+    const backupData = readMeta(backupRaw);
+    const slots = S.listSlots();
+    const row = (label, data, actions) => `<div class="join-card archive-row">
+      <span class="join-seal">${esc(label.slice(-1) || '档')}</span>
+      <span class="join-copy"><b>${esc(label)}</b><em>${data ? esc(UI.archiveMeta(data)) : '尚无档案'}</em></span>
+      <span class="join-tail">${actions || ''}</span>
+    </div>`;
+    const loadBtn = (kind) => `<button class="btn btn-text btn-sm" data-archive-load="${kind}">读取</button>`;
+    const mainRow = row('主存档', mainData, mainData ? loadBtn('main') : '');
+    const backupRow = row('自动备份', backupData, backupData ? loadBtn('backup') : '');
+    const slotRows = slots.map((s) => row(`档案${s.index}`, s.data,
+      (st ? `<button class="btn btn-text btn-sm" data-archive-save="${s.index}">存</button>` : '')
+      + (s.data ? `<button class="btn btn-text btn-sm" data-archive-load="slot${s.index}">读</button>` : '')
+      + (s.data ? `<button class="btn btn-text btn-sm" data-archive-delete="${s.index}">删</button>` : '')
+    )).join('');
+    UI.openModal({
+      title: '读取档案',
+      kicker: '旧 卷 · 档 案',
+      seal: '档',
+      size: 'lg',
+      body: `
+        <p class="modal-lead">可以读取主存档、上一份自动备份或三份手动档案，也可以导入从别处保存的档案文件。读取会覆盖当前进度。</p>
+        <div class="join-list">${mainRow}${backupRow}${slotRows}</div>
+        <div class="settings-inline wrap" style="margin-top:14px">
+          <button class="btn btn-ghost btn-sm" data-archive-import="1">导入档案文件</button>
+          ${st ? '<button class="btn btn-ghost btn-sm" data-archive-export="1">导出当前档案</button>' : ''}
+          <input id="archive-import-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
+        </div>
+        <p class="side-note">手动档案只保存在本机；导出文件可用于备份或换机。</p>`,
+      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">关闭</button></div>',
+      onMount: (layer) => {
+        const loadByKind = async (kind) => {
+          const isCurrent = !!BW.state;
+          if (isCurrent) {
+            const ok = await UI.confirm({
+              title: '读取档案', text: '当前进度会被覆盖。确定读取这份档案吗？',
+              confirmText: '读取', cancelText: '再想想', danger: true, seal: '读',
+            });
+            if (!ok) return;
+          }
+          let data = null;
+          if (kind === 'main') data = S.importSave(mainRaw);
+          else if (kind === 'backup') data = S.importSave(backupRaw);
+          else if (kind.startsWith('slot')) data = S.loadSlot(Number(kind.slice(4)));
+          if (!data) { UI.toast('档案损坏或不存在。', 'danger'); return; }
+          if (kind === 'backup') data.ui = { ...(data.ui || {}), recoveredFromBackup: true };
+          UI.closeModal();
+          UI.loadArchived(data);
+        };
+        layer.querySelectorAll('[data-archive-load]').forEach((b) => {
+          b.addEventListener('click', () => loadByKind(b.dataset.archiveLoad));
+        });
+        layer.querySelectorAll('[data-archive-save]').forEach((b) => {
+          b.addEventListener('click', () => {
+            if (!st) return;
+            const ok = S.saveSlot(st, Number(b.dataset.archiveSave));
+            UI.toast(ok ? '已写入手动档案。' : '写入失败。', ok ? 'success' : 'danger');
+          });
+        });
+        layer.querySelectorAll('[data-archive-delete]').forEach((b) => {
+          b.addEventListener('click', async () => {
+            const ok = await UI.confirm({
+              title: '删除档案', text: '这份手动档案会被永久删除。',
+              confirmText: '删除', cancelText: '取消', danger: true, seal: '删',
+            });
+            if (!ok) return;
+            S.deleteSlot(Number(b.dataset.archiveDelete));
+            UI.toast('档案已删除。', 'success');
+            UI.closeModal();
+            UI.openArchives(st);
+          });
+        });
+        layer.querySelector('[data-archive-import]')?.addEventListener('click', () => {
+          layer.querySelector('#archive-import-file')?.click();
+        });
+        layer.querySelector('#archive-import-file')?.addEventListener('change', async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const text = await file.text();
+          const data = S.importSave(text);
+          if (!data) { UI.toast('档案格式不正确，读不出来。', 'danger'); return; }
+          if (BW.state) {
+            const ok = await UI.confirm({
+              title: '导入档案', text: `将读取 ${file.name}，当前进度会被覆盖。`,
+              confirmText: '读取', cancelText: '取消', danger: true, seal: '读',
+            });
+            if (!ok) return;
+          }
+          UI.closeModal();
+          UI.loadArchived(data);
+        });
+        layer.querySelector('[data-archive-export]')?.addEventListener('click', () => {
+          if (!st) return;
+          const encoded = S.exportSave(st);
+          if (!encoded) { UI.toast('导出失败。', 'danger'); return; }
+          const blob = new Blob([encoded], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `beiwei-archive-${st.player.name || 'save'}-${st.date.year}-${st.date.month}.txt`;
+          a.click();
+          URL.revokeObjectURL(url);
+          UI.toast('档案已导出。', 'success');
+        });
+      },
+    });
   };
 
   UI.showGameScreen = function (st) {
@@ -3084,7 +3230,7 @@
           </div>
           <p class="settings-note">存档保存在本机，不上传。重开一局会删除当前存档。</p>
         </div>
-        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.37</div>`,
+        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.38</div>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-setting-apply="1">保存设置</button></div>',
       onMount: (layer) => {
         let mode = s.aiMode;
@@ -3174,6 +3320,7 @@
         </div>
         <div class="help-grid">
           <section><span class="help-num">一</span><h4>从一个人开始</h4><p>你起初只是六镇戍卒或江左士人。先募兵、巡边或跑一趟商路，攒出第一支部曲和第一笔银粮。没有部曲，就没有攻城与自立的资格。募兵人数可以直接输入任意数字，受官身统兵上限限制；耗银耗粮按实际成军人数结算。</p></section>
+          <section><span class="help-num">十四</span><h4>存档与档案</h4><p>顶栏“存”写入主存档，顶栏“档”打开读取档案，可读取主存档、上一份自动备份和三个手动档案槽。手动槽可以随时保存/读取/删除；还可把当前进度导出为文本档案，或导入旧档案文件继续。读取档案会覆盖当前进度，请先确认。</p></section>
           <section><span class="help-num">二</span><h4>粮、钱、忠心</h4><p>每月自动发军饷、吃军粮。缺饷会掉忠心与士气；忠心低到一定程度，部曲会在夜里逃散或哗变。所在城池可入粮市：按当月市价买粮或卖粮，买卖会改变城中仓廪与守军可支天数。行商时可自定随行人数：人多降风险，但每人要付工钱。每个地区的匪寨有固定股数，剿尽后不会无限再生；剿匪需要部曲与时间。整编俘虏会得到一队低忠心的兵，打散则更稳但少人。</p></section>
           <section><span class="help-num">三</span><h4>投主与猜疑</h4><p>投效一方可得官职与初始部曲，参与朝堂。在任时不能再投他人；辞官去职后可重新择主，但自立之后便不再以臣属身份投人。军功、兵权与自立倾向都会让主上猜疑。上策不一定是继续立功，行贿、表忠、献城、或者先下手为强，都能活命。独立势力没有主上可请援，可在朝堂或天下页遣使求援：礼银七十两、粮四十石，可借兵、借粮或请对方牵制敌军；关系、声望与共同敌人决定成算，每六十日一次。</p></section>
           <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战斗默认由电脑自动结算，设置中可关闭转入手动战阵；手动战法有突击、齐射、固守、诈败、鼓阵、死战和招降。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。主力与别部可在不同城池驻军、各设主帅；出击时选择具体军队，可以进攻与本势力边境相邻的地方城市。攻城保留围城步骤，器械装备度越高，强攻越容易。向尚未交战的势力宣战，须先得本势力认可：有主上时需恩宠至少 10、军功至少 6，并耗恩宠 4、增猜疑 1；无主自立则自行决断。宣战后，敌方会逐月主动进攻你的边境城池：你在城中会转入守城战，不在城中则可能失守。</p></section>

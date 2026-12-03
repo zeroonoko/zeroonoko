@@ -776,6 +776,27 @@ function rebelSetup(st) {
     assert.ok(can.reason.includes('自立'));
   });
 
+  await test('手动档案槽与导出导入档案可读取', () => {
+    const st = newGame();
+    st.player.name = '档案测试';
+    assert.strictEqual(S.saveSlot(st, 1), true);
+    const slot = S.listSlots()[0];
+    assert.strictEqual(slot.empty, false);
+    assert.strictEqual(slot.player, '档案测试');
+    const loaded = S.loadSlot(1);
+    assert.ok(loaded);
+    assert.strictEqual(loaded.player.name, '档案测试');
+    const encoded = S.exportSave(st);
+    assert.ok(encoded);
+    const imported = S.importSave(encoded);
+    assert.ok(imported);
+    assert.strictEqual(imported.player.name, '档案测试');
+    const importedJson = S.importSave(JSON.stringify(S.serialize(st)));
+    assert.ok(importedJson);
+    S.deleteSlot(1);
+    assert.strictEqual(S.listSlots()[0].empty, true);
+  });
+
   await test('存档损坏时从自动备份恢复', () => {
     const st = newGame();
     const originalFame = st.player.fame;

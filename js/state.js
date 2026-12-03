@@ -3776,6 +3776,53 @@
     U.storage.remove(S.SAVE_BACKUP_KEY);
     if (U.pogglo) U.pogglo.clear();
   };
+  S.SAVE_SLOT_COUNT = 3;
+  S.slotKey = function (index) {
+    return `${BW.SAVE_KEY}-slot-${index}`;
+  };
+  S.saveSlot = function (st, index) {
+    try {
+      const i = U.clamp(Math.round(Number(index) || 1), 1, S.SAVE_SLOT_COUNT);
+      const copy = U.deepClone({ ...st, cities: st.cities, cityIndex: undefined });
+      return U.storage.set(S.slotKey(i), JSON.stringify(copy));
+    } catch (e) {
+      return false;
+    }
+  };
+  S.loadSlot = function (index) {
+    try {
+      const raw = U.storage.get(S.slotKey(index));
+      if (!raw) return null;
+      const data = S.migrate(JSON.parse(raw));
+      if (data) data.ui = { ...(data.ui || {}), loadedFromSlot: true };
+      return data;
+    } catch (e) {
+      return null;
+    }
+  };
+  S.listSlots = function () {
+    const out = [];
+    for (let i = 1; i <= S.SAVE_SLOT_COUNT; i++) {
+      let data = null;
+      try {
+        const raw = U.storage.get(S.slotKey(i));
+        if (raw) data = JSON.parse(raw);
+      } catch (e) { data = null; }
+      out.push({
+        index: i,
+        empty: !data,
+        data,
+        player: data?.player?.name || '',
+        date: data?.date || null,
+        faction: data?.player?.faction || '',
+        cityId: data?.locationId || '',
+      });
+    }
+    return out;
+  };
+  S.deleteSlot = function (index) {
+    return U.storage.remove(S.slotKey(index));
+  };
   S.exportSave = function (st) {
     try {
       return btoa(unescape(encodeURIComponent(JSON.stringify({ ...st, cityIndex: undefined }))));
@@ -3785,7 +3832,15 @@
   };
   S.importSave = function (encoded) {
     try {
-      return S.migrate(JSON.parse(decodeURIComponent(escape(atob(encoded)))));
+      const text = String(encoded || '').trim();
+      let raw;
+      if (text.startsWith('{')) {
+        raw = JSON.parse(text);
+      } else {
+        raw = JSON.parse(decodeURIComponent(escape(atob(text))));
+      }
+      if (!raw || !raw.player || !Array.isArray(raw.cities)) return null;
+      return S.migrate(raw);
     } catch (e) {
       return null;
     }
