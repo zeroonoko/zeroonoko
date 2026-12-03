@@ -2027,6 +2027,17 @@
     city.support = U.clamp(city.support - (mode === 'sack' ? 12 : 3), 0, 100);
     city.morale = U.clamp(25 + st.player.charisma * 0.2, 15, 80);
     if (mode === 'claim') S.installGovernor(st, city.id, 'player');
+    const cascade = captured.commanderyCascade;
+    if (cascade) {
+      if (cascade.same.length) {
+        text += ` ${cascade.seatName}治所既下，${cascade.same.join('、')}等属县开城归附。`;
+      }
+      const joined = cascade.neighbors.filter((n) => n.toPlayer).length;
+      const other = cascade.neighbors.length - joined;
+      if (joined || other) {
+        text += ` 邻郡城池中，${joined} 座降你，${other} 座改投邻郡。`;
+      }
+    }
     s.subpanel = {
       type: 'captureResult',
       text,
@@ -2034,6 +2045,7 @@
         `银钱 +${lootSilver} 两`,
         `粮秣 +${lootGrain} 石`,
         `治下城池 ${S.territories(st).length} 座`,
+        cascade ? `州郡属县归附 ${cascade.same.length} 座` : '未触发州郡归附',
         s.captivesHandled ? '降卒已处置' : `尚有 ${s.captives} 名降卒待处置`,
       ],
     };

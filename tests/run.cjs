@@ -221,6 +221,24 @@ function rebelSetup(st) {
     assert.strictEqual(S.totalTroops(st), 300);
   });
 
+  await test('占领州郡治所后属县必降，邻郡城池会择主或投邻郡', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    const seat = S.getCity(st, 'luoyang');
+    const localBefore = st.cities.filter((c) => c.commandery === 'luoyang' && c.id !== 'luoyang');
+    assert.ok(localBefore.length >= 2, '洛阳应有属县');
+    assert.ok(localBefore.every((c) => c.commanderyName === '洛阳'));
+    seat.faction = 'player';
+    seat.governor = 'player';
+    const cascade = S.triggerCommanderySurrender(st, seat);
+    assert.ok(cascade && cascade.same.length >= 2);
+    st.cities.filter((c) => c.commandery === 'luoyang').forEach((c) => {
+      assert.strictEqual(c.faction, 'player', `${c.name} 必须归附`);
+      assert.strictEqual(c.governor, 'player');
+    });
+    assert.ok(st.cities.length > 150, '扩充后的城市总数应明显增加');
+  });
+
   await test('称王称帝可自定国号', () => {
     const st = newGame();
     st.player.faction = 'player';

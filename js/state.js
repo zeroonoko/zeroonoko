@@ -320,8 +320,40 @@
     return st;
   };
 
+  S.ensureCityAdministration = function (st) {
+    if (!st || !st.cities) return;
+    st.cities.forEach((c) => {
+      const src = BW.CITY_BY_ID?.[c.id];
+      if (src) {
+        if (c.seat == null) c.seat = !!src.seat;
+        if (!c.commandery) c.commandery = src.commandery;
+        if (!c.commanderyName) c.commanderyName = src.commanderyName;
+        if (!c.province) c.province = src.province;
+      }
+      if (c.seat) {
+        c.commandery = c.id;
+        c.commanderyName = c.name;
+        c.province = c.province || c.region;
+      }
+    });
+    const seats = st.cities.filter((c) => c.seat);
+    st.cities.forEach((c) => {
+      if (c.commandery) return;
+      let best = null;
+      seats.forEach((s) => {
+        if (s.region !== c.region) return;
+        const d = Math.hypot((s.lon || 0) - (c.lon || 0), (s.lat || 0) - (c.lat || 0));
+        if (!best || d < best.d) best = { seat: s, d };
+      });
+      c.commandery = best ? best.seat.id : c.region;
+      c.commanderyName = best ? best.seat.name : c.region;
+      c.province = c.province || c.region;
+    });
+  };
+
   S.ensureWorldExtras = function (st) {
     if (!st) return;
+    S.ensureCityAdministration(st);
     st.generals = st.generals || [];
     st.detachments = st.detachments || [];
     st.army = st.army || {};
@@ -1097,6 +1129,7 @@
       city.governor = 'player';
       city.support = U.clamp(city.support + 4, 0, 100);
       city.morale = U.clamp(city.morale + 3, 0, 100);
+      if (city.seat) S.triggerCommanderySurrender(st, city);
       S.addLog(st, `【圣旨】${city.name}奉诏归顺，开城迎入王师。`, 'major');
       S.addChronicle(st, `${city.name}奉傀儡天子诏归顺。`, 'edict');
       S.addWorldLog(st, `【圣旨】${city.name}奉诏归顺${st.player.name}。`);
@@ -2596,6 +2629,81 @@
       S.updateAmbition(st);
     }
   };
+  S.commanderyCities = function (st, seatId) {
+    return st.cities.filter((c) => c.commandery === seatId);
+  };
+
+  S.neighborCommanderySeat = function (st, city, excludedSeatId) {
+    if (!city) return null;
+    const seatIds = new Set(st.cities.filter((c) => c.seat).map((c) => c.id));
+    const roadSeats = (BW.ROAD_ADJ[city.id] || [])
+      .map((e) => e.to)
+      .filter((id) => seatIds.has(id) && id !== excludedSeatId)
+      .map((id) => S.getCity(st, id))
+      .filter(Boolean);
+    if (roadSeats.length) {
+      return roadSeats.sort((a, b) => {
+        const da = Math.hypot(a.lon - city.lon, a.lat - city.lat);
+        const db = Math.hypot(b.lon - city.lon, b.lat - city.lat);
+        return da - db;
+      })[0];
+    }
+    const sameProvince = st.cities.filter((c) => c.seat && c.province === city.province && c.id !== excludedSeatId);
+    if (!sameProvince.length) return null;
+    return sameProvince.sort((a, b) => {
+      const da = Math.hypot(a.lon - city.lon, a.lat - city.lat);
+      const db = Math.hypot(b.lon - city.lon, b.lat - city.lat);
+      return da - db;
+    })[0];
+  };
+
+  S.triggerCommanderySurrender = function (st, seatCity) {
+    if (!seatCity || !seatCity.seat || st.player.faction !== 'player') return null;
+    const seatId = seatCity.id;
+    const local = S.commanderyCities(st, seatId).filter((c) => c.id !== seatId);
+    const same = local.filter((c) => c.faction !== 'player' && c.governor !== 'player');
+    same.forEach((c) => {
+      S.setCityFaction(st, c.id, 'player');
+      c.governor = 'player';
+      c.morale = U.clamp(c.morale + 3, 0, 100);
+      c.support = U.clamp(c.support + 2, 0, 100);
+    });
+    const sameIds = new Set([seatCity.id, ...local.map((c) => c.id)]);
+    const neighborPool = st.cities.filter((c) => c.commandery !== seatId
+      && c.faction !== 'player'
+      && c.governor !== 'player'
+      && c.faction !== 'anti_puppet'
+      && !c.capital
+      && (BW.ROAD_ADJ[c.id] || []).some((e) => sameIds.has(e.to)));
+    const neighbors = [];
+    neighborPool.forEach((c) => {
+      const neighborSeat = S.neighborCommanderySeat(st, c, seatId);
+      const chance = U.clamp(0.22 + (c.support || 0) / 220 + (st.player.fame || 0) / 400
+        + S.gentryGrainFactor(c) * 0.12 - (c.wall || 0) / 420, 0.15, 0.88);
+      const toPlayer = U.chance(chance * 100);
+      if (toPlayer) {
+        S.setCityFaction(st, c.id, 'player');
+        c.governor = 'player';
+        c.support = U.clamp(c.support + 2, 0, 100);
+        neighbors.push({ id: c.id, name: c.name, toPlayer: true });
+      } else if (neighborSeat && neighborSeat.faction !== c.faction) {
+        S.setCityFaction(st, c.id, neighborSeat.faction);
+        c.governor = null;
+        neighbors.push({ id: c.id, name: c.name, toPlayer: false, to: neighborSeat.name });
+      }
+    });
+    const sameNames = same.map((c) => c.name);
+    if (sameNames.length) {
+      S.addLog(st, `【州郡】${seatCity.name}治所既下，${sameNames.join('、')}等属县开城归附。`, 'major');
+      S.addWorldLog(st, `【州郡】${seatCity.name}治所易手，${sameNames.length}座属县随之归附${st.player.name}。`);
+    }
+    const toMe = neighbors.filter((n) => n.toPlayer);
+    const toOther = neighbors.filter((n) => !n.toPlayer);
+    if (toMe.length) S.addWorldLog(st, `【传檄】${toMe.map((n) => n.name).join('、')}愿降${st.player.name}。`);
+    if (toOther.length) S.addWorldLog(st, `【观望】${toOther.map((n) => `${n.name}投${n.to}`).join('、')}。`);
+    return { seatId, seatName: seatCity.name, same: sameNames, neighbors };
+  };
+
   S.captureCity = function (st, cityId, opts = {}) {
     const city = S.getCity(st, cityId);
     if (!city) return { ok: false };
@@ -2622,10 +2730,13 @@
     S.addLog(st, `【克城】${city.name}落入${S.faction(st, newFaction)?.name || newFaction}之手。`, 'war');
     S.addChronicle(st, `${city.name}易帜。`, 'map');
     S.checkCapitalFall(st, city, oldFaction, newFaction);
+    const commanderyCascade = newFaction === 'player' && st.player.faction === 'player' && city.seat
+      ? S.triggerCommanderySurrender(st, city)
+      : null;
     const suppressionReports = opts.playerLed ? S.recordSuppressionCapture(st, city, oldFaction, newFaction) : [];
     S.updateAmbition(st);
     U.bus.emit('cityChanged', { st, city, oldFaction });
-    return { ok: true, city, suppression: suppressionReports };
+    return { ok: true, city, suppression: suppressionReports, commanderyCascade };
   };
 
   S.cityDailyConsumption = function (city) {
