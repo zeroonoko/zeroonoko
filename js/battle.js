@@ -132,6 +132,53 @@
   /* ------------------------------------------------------------------ */
   /* 野战                                                               */
   /* ------------------------------------------------------------------ */
+  function autoResolveField(b) {
+    const st = b.st;
+    const unitPower = (u) => Math.max(1, (u.hp || u.maxHp || u.size || 1) * (u.atk || 10)
+      * (0.55 + (u.morale || 50) / 200) * (0.75 + (u.armor || 0) / 300));
+    const pPower = U.sum(b.unitsP, unitPower);
+    const ePower = U.sum(b.unitsE, unitPower);
+    const ratio = pPower / Math.max(1, ePower);
+    const winChance = U.clamp(Math.round(18 + (ratio - 1) * 55), 5, 95);
+    const victory = U.chance(winChance);
+    const playerLoss = victory ? U.rand(0.08, 0.2) : U.rand(0.25, 0.45);
+    const enemyLoss = victory ? 1 : U.rand(0.15, 0.35);
+    b.unitsP.forEach((u) => {
+      u.hp = Math.max(1, Math.round((u.maxHp || u.hp || u.size || 1) * (1 - playerLoss)));
+    });
+    b.unitsE.forEach((u) => {
+      u.hp = victory ? 0 : Math.max(1, Math.round((u.maxHp || u.hp || u.size || 1) * (1 - enemyLoss)));
+    });
+    b.surrendered = false;
+    finishField(b, victory ? 'victory' : 'defeat');
+    const captured = b.captives || 0;
+    b.captives = 0;
+    st.player.captivesTaken = Math.max(0, (st.player.captivesTaken || 0) - captured);
+    if (b.result) {
+      b.result.captives = 0;
+      b.result.captivesHandled = true;
+      b.result.lines = (b.result.lines || []).filter((line) => !line.includes('俘获') && !line.includes('俘虜'));
+      b.result.auto = true;
+      b.result.winChance = winChance;
+      b.result.playerPower = pPower;
+      b.result.enemyPower = ePower;
+    }
+    const result = b.result;
+    field = null;
+    B.active = !!siege;
+    const el = root();
+    if (el) el.innerHTML = '';
+    if (siege) renderSiege(siege);
+    if (BW.UI) {
+      BW.UI.refresh();
+      const autoText = result
+        ? `自动结算：${result.victory ? '我军得胜' : '我军失利'}，我军折损 ${U.fmtInt(result.playerLoss)} 人，敌军折损 ${U.fmtInt(result.enemyLoss)} 人。`
+        : '此战由军府自动结算。';
+      BW.UI.toast(autoText, result?.victory ? 'success' : 'warn', 4600);
+    }
+    return Promise.resolve(result);
+  }
+
   B.openField = function (st, spec = {}) {
     if (field) return Promise.resolve(null);
     const allUnits = st.army.units.filter((u) => u.size > 0);
@@ -201,6 +248,9 @@
     };
     field = b;
     B.active = true;
+    if (spec.auto || (st.ui?.autoBattle !== false && BW.UI?.settings?.autoBattle !== false)) {
+      return autoResolveField(b);
+    }
     addLog(b, `两军列阵。${spec.enemyLeader ? '敌军主将' + spec.enemyLeader + '。' : ''}${weather.name}，${terrain}。`, 'system');
     addLog(b, `你军 ${U.fmtInt(b.initialPlayer)} 人，敌军 ${U.fmtInt(b.initialEnemy)} 人。`, 'system');
     renderField(b);
@@ -1219,7 +1269,7 @@
             <span>器械 <b>${s.siegeGear || 0}%</b></span>
             <span>民心 <b>${U.fmtInt(city.support)}</b></span>
           </div>
-          <button class="battle-close" data-siege="withdraw">${isAttack ? '撤围' : '突围'}</button>
+          <button class="battle-close" data-siege="withdraw">${isAttack ? '撤围' : '收兵弃城'}</button>
         </header>
         <div class="siege-scene">
           ${citySilhouette(s)}
@@ -1382,6 +1432,7 @@
       { id: 'sortie', seal: '袭', label: '出城夜袭', desc: '趁夜出城劫营，以攻代守。', days: 1, enabled: !s.busy && S.totalTroops(s.st) > 0, kind: 'danger' },
       { id: 'relief', seal: '援', label: '求援', desc: '遣使向主上或邻郡求援，需银 40。', days: 3, enabled: !s.busy && s.st.resources.silver >= 40, kind: 'gold' },
       { id: 'breakout', seal: '突', label: '突围', desc: '拼死突围，城必失，人或可存。', days: 1, enabled: !s.busy, kind: 'danger' },
+      { id: 'withdraw', seal: '收', label: '收兵弃城', desc: '召回守军，放弃城池；城归攻方，部曲退往邻城。', days: 0, enabled: !s.busy, kind: 'danger' },
       { id: 'open', seal: '开', label: '开城', desc: '开城出降，保全部下与百姓。', days: 0, enabled: !s.busy },
     ];
   }
@@ -1560,7 +1611,7 @@
     if (!s || s.busy) return;
     if (action === 'withdraw') {
       if (s.mode === 'attack') return withdrawSiege(s);
-      return defenseBreakout(s);
+      return defenseWithdraw(s);
     }
     if (s.subpanel) return;
     if (s.mode === 'attack') {
@@ -1600,6 +1651,16 @@
     city.granary = Math.max(0, city.granary - cityConsume);
     city.morale = U.clamp(city.morale - (1.5 + days * 0.22) - (S.citySupplyDays(city) < 12 ? 2 : 0), 0, 100);
     city.support = U.clamp(city.support - days * 0.2, 0, 100);
+    if (s.mode === 'attack' && !s.subpanel && city.morale <= 12 && U.chance(48)) {
+      S.setCityFaction(st, city.id, s.attackerFaction);
+      city.governor = null;
+      city.siege = null;
+      city.garrison = Math.max(120, Math.round(city.garrison * 0.25));
+      city.support = U.clamp(city.support - 4, 0, 100);
+      addSiegeLog(s, `城头忽然响起收兵号。守军连夜收兵，${city.name}城门洞开——守城方放弃了这座城。`, 'victory');
+      endSiegeWithMessage(s, '守军收兵', `${city.name}守军不愿再战，收兵弃城。城头换上了${S.faction(st, s.attackerFaction)?.name || '攻方'}的旗帜。`, '入城');
+      return { forced: true };
+    }
     s.days += days;
     city.siege.days = s.days;
     if (s.mode === 'attack') {
@@ -2226,6 +2287,38 @@
     };
     s.subpanel.afterClose = () => closeSiege(s);
     s.busy = false;
+    renderSiege(s);
+  }
+
+  async function defenseWithdraw(s) {
+    const st = s.st;
+    const city = s.city;
+    const friendly = (BW.ROAD_ADJ[city.id] || [])
+      .map((e) => S.getCity(st, e.to))
+      .find((c) => c && c.id !== city.id && (c.faction === st.player.faction || c.governor === 'player'));
+    s.mode = 'surrender';
+    city.faction = s.attackerFaction;
+    city.governor = null;
+    city.siege = null;
+    city.garrison = Math.max(100, Math.round(city.garrison * 0.2));
+    city.support = U.clamp(city.support - 6, 0, 100);
+    st.player.fame = Math.max(0, st.player.fame - 2);
+    S.adjustUnitMorale(st, -4);
+    if (friendly) {
+      st.previousLocationId = st.locationId;
+      st.locationId = friendly.id;
+      S.revealCities(st, [friendly.id], { silent: true });
+    }
+    S.addChronicle(st, `自${city.name}收兵，弃城而走。`, 'defeat');
+    s.subpanel = {
+      type: 'message', eyebrow: '收 兵', title: '收兵弃城',
+      text: `你下令收兵。${city.name}的城门在身后合拢，守军沿驿道退往${friendly ? friendly.name : '荒野'}。城头很快换上了敌旗。`,
+      lines: ['城池失守', '部曲保存', friendly ? `退往${friendly.name}` : '退入荒野'],
+      closeLabel: '收拢部曲',
+    };
+    s.subpanel.afterClose = () => closeSiege(s, { defeated: true });
+    s.busy = false;
+    S.save(st);
     renderSiege(s);
   }
 

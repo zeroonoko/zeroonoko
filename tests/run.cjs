@@ -561,7 +561,9 @@ function rebelSetup(st) {
     const aid = S.requestAid(st, 'liang', { force: true, forceAid: 'troops' });
     assert.strictEqual(aid.ok, true, aid.reason);
     assert.equal(aid.kind, 'troops');
-    assert.ok(st.detachments.some((d) => d.aidFrom === 'liang'));
+    assert.ok(aid.commander && aid.commander.name, '援军应有具体主将');
+    assert.ok(aid.size > 0);
+    assert.ok(st.detachments.some((d) => d.aidFrom === 'liang' && d.commanderName === aid.commander.name));
     assert.ok(st.world.aidLastDay != null);
     assert.strictEqual(S.requestAid(st, 'liang', { force: true }).ok, false);
   });

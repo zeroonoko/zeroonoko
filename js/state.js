@@ -2510,6 +2510,22 @@
     return !!(st && st.player?.faction === 'player' && !st.court?.liege);
   };
 
+  S.aidCommander = function (factionId) {
+    const pools = {
+      liang: ['陈庆之', '韦睿', '曹景宗', '羊侃', '王僧辩', '陈霸先'],
+      wei: ['元英', '邢峦', '李崇', '崔延伯', '萧宝夤', '源子恭'],
+      erzhu: ['高欢', '贺拔岳', '侯景', '斛律金', '尔朱兆'],
+      liuzhen: ['破六韩拔陵', '卫可孤', '鲜于修礼', '葛荣'],
+      hebei: ['葛荣', '鲜于修礼', '杜洛周'],
+      guanlong: ['莫折念生', '万俟丑奴', '胡琛'],
+      rouan: ['阿那瓌', '婆罗门', '铁伐'],
+      gaoche: ['阿伏至罗', '弥俄突'],
+    };
+    const pool = pools[factionId] || ['部帅', '别将', '帐前校尉'];
+    const name = U.pick(pool);
+    return { name, title: factionId === 'liuzhen' || factionId === 'hebei' ? '义军将领' : '援军主将' };
+  };
+
   S.aidChance = function (st, factionId) {
     const faction = S.faction(st, factionId);
     if (!faction || !faction.active) return 0;
@@ -2589,10 +2605,11 @@
     }
 
     const size = U.clamp(Math.round(180 + (st.player.fame || 0) * 2.2 + target.relation * 0.6), 160, 420);
+    const commander = S.aidCommander(factionId);
     const unit = S.makeUnit(st, {
       type: '步',
       size,
-      name: `${target.faction.name}援军`,
+      name: `${commander.name}所部`,
       loyalty: 56,
       training: 48,
       morale: 58,
@@ -2601,20 +2618,23 @@
     });
     const d = {
       id: `aid_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`,
-      name: `${target.faction.name}援军`,
+      name: `${commander.name} · ${target.faction.name}援军`,
       units: [unit],
       generalId: null,
+      commanderName: commander.name,
+      commanderTitle: commander.title,
+      aidFrom: factionId,
+      aidFactionName: target.faction.name,
       locationId: st.locationId,
       homeId: st.locationId,
       destinationId: null,
       daysLeft: 0,
       status: '驻守',
       createdDay: day,
-      aidFrom: factionId,
     };
     st.detachments.push(d);
-    S.addWorldLog(st, `【援军】${target.faction.name}遣 ${size} 人入援，驻于${S.currentCity(st)?.name || '你处'}。`);
-    return { ok: true, kind: 'troops', faction: target.faction, detachment: d, size };
+    S.addWorldLog(st, `【援军】${target.faction.name}${commander.title}${commander.name}率 ${size} 人入援，驻于${S.currentCity(st)?.name || '你处'}。`);
+    return { ok: true, kind: 'troops', faction: target.faction, detachment: d, size, commander };
   };
 
   S.enemyOffensive = function (st, opts = {}) {
