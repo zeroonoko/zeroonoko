@@ -528,6 +528,15 @@ public sealed class MainForm : Form
                     "BW.UI.activeTab='territory'; BW.UI.renderTabs(); BW.UI.refresh(); (async()=>{await new Promise(r=>setTimeout(r,300)); BW.UI.openEdict(s);})();");
                 await Task.Delay(700);
             }
+            else if (screen == "detachmentsiege")
+            {
+                await _web.ExecuteScriptAsync(
+                    "BW.debug.start({name:'李敢',townId:'huaishuo',originId:'soldier',troops:300,join:'wei',skipIntro:true});" +
+                    "var s=BW.state; s.player.rank=4; s.resources.silver=2000; s.army.siegeGear=40; BW.State.addUnit(s,{type:'步',size:300,cityId:s.locationId}); BW.State.splitArmy(s,120,{});" +
+                    "BW.State.activateFaction(s,'liuzhen'); BW.State.setCityFaction(s,'woye','liuzhen'); BW.State.declareWar(s,'wei','liuzhen','测试'); BW.UI.openCampaign(s);" +
+                    "(async()=>{await new Promise(r=>setTimeout(r,350)); var tabs=document.querySelectorAll('.campaign-army-tab'); tabs[tabs.length-1]?.click(); await new Promise(r=>setTimeout(r,250)); document.querySelector('[data-target]')?.click();})();");
+                await Task.Delay(900);
+            }
             else if (screen == "dynasty")
             {
                 await _web.ExecuteScriptAsync(

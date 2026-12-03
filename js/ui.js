@@ -690,6 +690,7 @@
         if (id === 'issue-edict') { UI.openEdict(st); return; }
         if (id === 'bulk-armor') { UI.openBulkArmor(st); return; }
         if (id === 'det-general') { UI.openDetachmentGeneral(st, btn.dataset.detachmentId); return; }
+        if (id === 'upgrade-siege-gear') { UI.openSiegeGear(st); return; }
         if (id === 'leave-lord') { UI.confirmLeaveLord(st); return; }
       });
     });
@@ -774,6 +775,10 @@
           <button class="quick-btn" data-side-action="split-army"><span>分</span>分兵</button>
           <button class="quick-btn" data-side-action="open-court"><span>朝</span>仕途</button>
         </div>
+        <div class="siege-gear-row">
+          <span>攻城器械 <b>${st.army.siegeGear || 0}%</b><small> / 100 · 器械越高，强攻越易</small></span>
+          <button class="btn btn-ghost btn-sm" data-side-action="upgrade-siege-gear" ${(st.army.siegeGear || 0) >= 100 || st.resources.silver < S.siegeGearCost(st) ? 'disabled' : ''}>打造 · ${U.fmtNum(S.siegeGearCost(st))} 两</button>
+        </div>
         ${armorQuote.ok ? `<div class="armor-bulk-row">
           <span>全军 ${U.fmtInt(armorQuote.troops)} 人 · 一次补甲 +5%</span>
           <button class="btn btn-ghost btn-sm" data-side-action="bulk-armor" ${st.resources.silver < armorQuote.cost ? 'disabled' : ''}>${U.fmtNum(armorQuote.cost)} 两</button>
@@ -811,7 +816,7 @@
       </section>` : ''}
       <section class="side-section army-hint">
         <div class="hint-icon">气</div>
-        <p>忠心影响军心；军心影响伤害、守城与劝降。欠饷、败仗、俘虏混编都会让忠心下滑。别部可单独调往其他城池，敌军城池会自动进击，行军按日推进。</p>
+        <p>忠心影响军心；军心影响伤害、守城与劝降。欠饷、败仗、俘虏混编都会让忠心下滑。别部可单独调往其他城池，敌军城池会自动进击，行军按日推进。城中守军按人口征发，只能守城，不能调出野战或攻城。</p>
       </section>`;
   };
 
@@ -875,7 +880,7 @@
           <div><span>世家</span><b>${city.gentry} 家</b></div>
           <div><span>粮产</span><b>${U.fmtNum(city.grainOutput)}<small> / ${U.fmtNum(S.maxFarmOutput(city))} 石</small></b></div>
           <div><span>存粮</span><b>${U.fmtNum(city.granary)}<small>石</small></b></div>
-          <div><span>守军</span><b>${U.fmtNum(city.garrison)}</b></div>
+          <div><span>守军</span><b>${U.fmtNum(city.garrison)}<small> / ${U.fmtNum(S.maxCityGarrison(city))}</small></b></div>
           <div><span>士气</span><b>${Math.round(city.morale)}</b></div>
           <div><span>城墙</span><b>${Math.round(city.wall)}<small> / ${S.maxCityWall(city)}</small></b></div>
           <div><span>民心</span><b>${Math.round(city.support)}</b></div>
@@ -924,7 +929,7 @@
       </section>` : ''}
       <section class="side-section city-actions">
         ${here ? '' : `<button class="btn btn-ghost btn-block" data-side-action="travel-city" data-city-id="${city.id}">行军至此</button>`}
-        ${canAttack ? `<button class="btn btn-danger btn-block" data-side-action="open-siege" data-city-id="${city.id}">出击此城 <span>${atWar ? '已交战 · 立即结算' : '将宣战 · 立即结算'}</span></button>` : ''}
+        ${canAttack ? `<button class="btn btn-danger btn-block" data-side-action="open-siege" data-city-id="${city.id}">出兵攻城 <span>${atWar ? '已交战 · 围城' : '将宣战 · 围城'}</span></button>` : ''}
         ${!here && adjacent && enemy ? `<p class="action-hint">此城就在驿路尽头。先率军抵达，再图攻城。</p>` : ''}
         <button class="btn btn-text btn-block" data-side-action="focus-city" data-city-id="${city.id}">在舆图上定位</button>
       </section>`;
@@ -2180,7 +2185,7 @@
       kicker: '军 府 · 一 战 定 局',
       seal: '征',
       size: 'lg',
-      body: `<p class="modal-lead">各军分驻不同城池，各有主帅。只能攻击驻地粮道相邻的敌城；交战会立即结算，不再进入围城界面。</p>
+      body: `<p class="modal-lead">各军分驻不同城池，各有主帅。只能攻击驻地粮道相邻的敌城；攻城保留围城步骤，攻城器械装备度越高，强攻越容易。</p>
         <div class="campaign-army-tabs">${armyButtons}</div>
         <div class="campaign-army-panel" data-army-panel></div>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">按兵不动</button></div>',
@@ -2229,24 +2234,22 @@
       : (S.armyList(st).find((a) => S.armyAttackTargets(st, a).some((t) => t.city.id === cityId)) || S.armyById(st, 'main'));
     const check = S.canArmyAttack(st, army, city);
     if (!check.ok) { UI.toast(check.reasons.join('；'), 'warn', 5200); return; }
+    const troops = (army.units || []).reduce((n, u) => n + u.size, 0);
     UI.closeModal();
     if (!S.isAtWar(st, st.player.faction, city.faction)) {
       const ok = await UI.confirm({
-        title: '一战定局',
-        text: `${army.name}（${army.general?.name || '无主帅'}）将进攻粮道相邻的${city.name}。战斗会立即结算，胜则入城，败则折兵退回。确定开战吗？`,
-        confirmText: '开战',
+        title: '兵临城下',
+        text: `${army.name}（${army.general?.name || '无主帅'}）将进攻粮道相邻的${city.name}。攻城保留围城步骤；攻城器械 ${st.army.siegeGear || 0}%，装备度越高，强攻越容易。`,
+        confirmText: '进兵',
         cancelText: '再等一等',
         danger: true,
-        seal: '战',
+        seal: '兵',
       });
       if (!ok) return;
       A.declareWarOn(st, city.faction);
     }
-    const result = S.resolveArmyAttack(st, army, city);
-    if (!result.ok) { UI.toast(result.reason, 'warn'); return; }
     S.save(st);
-    UI.refresh();
-    UI.showAutoBattleResult(result);
+    BW.Battle.openSiege(st, cityId, { forceSize: troops, armyId: army.id });
   };
 
   UI.showAutoBattleResult = function (result) {
@@ -2492,6 +2495,32 @@
             UI.refresh();
             UI.toast(`${d.name}已开拔，约 ${r.days} 日抵达。`, 'success');
           });
+        });
+      },
+    });
+  };
+
+  UI.openSiegeGear = function (st) {
+    const gear = st.army.siegeGear || 0;
+    const cost = S.siegeGearCost(st);
+    if (gear >= S.siegeGearCap) { UI.toast('攻城器械已至极限。', 'info'); return; }
+    UI.openModal({
+      title: '打造攻城器械',
+      kicker: '军 府 · 器 械',
+      seal: '械',
+      size: 'md',
+      body: `<p class="modal-lead">打造云梯、撞车、砲石与盾车，提高攻城器械装备度。装备度越高，强攻时越能压制城防。</p>
+        <div class="bulk-quote"><div><span>当前装备度</span><b>${gear}%</b></div><div><span>打造后</span><b>${Math.min(100, gear + 10)}%</b></div><div><span>耗银</span><b>${U.fmtNum(cost)} 两</b></div></div>
+        <p class="modal-footnote">器械最高 100%。强攻时每 10% 装备度都会削弱守军城防优势；围城与劝降也会更有利。</p>`,
+      footer: `<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">再等等</button><button class="btn btn-primary" data-gear-confirm="1" ${st.resources.silver < cost ? 'disabled' : ''}>打造器械</button></div>`,
+      onMount: (layer) => {
+        layer.querySelector('[data-gear-confirm]')?.addEventListener('click', () => {
+          const r = S.upgradeSiegeGear(st);
+          if (!r.ok) { UI.toast(r.reason, 'warn'); return; }
+          S.save(st);
+          UI.closeModal();
+          UI.refresh();
+          UI.toast(`攻城器械提升至 ${r.after}%。`, 'success');
         });
       },
     });
@@ -2972,7 +3001,7 @@
           </div>
           <p class="settings-note">存档保存在本机，不上传。重开一局会删除当前存档。</p>
         </div>
-        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.23</div>`,
+        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.24</div>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-setting-apply="1">保存设置</button></div>',
       onMount: (layer) => {
         let mode = s.aiMode;
@@ -3063,8 +3092,8 @@
           <section><span class="help-num">一</span><h4>从一个人开始</h4><p>你起初只是六镇戍卒或江左士人。先募兵、巡边或跑一趟商路，攒出第一支部曲和第一笔银粮。没有部曲，就没有攻城与自立的资格。募兵人数可以直接输入任意数字，受官身统兵上限限制；耗银耗粮按实际成军人数结算。</p></section>
           <section><span class="help-num">二</span><h4>粮、钱、忠心</h4><p>每月自动发军饷、吃军粮。缺饷会掉忠心与士气；忠心低到一定程度，部曲会在夜里逃散或哗变。所在城池可入粮市：按当月市价买粮或卖粮，买卖会改变城中仓廪与守军可支天数。行商时可自定随行人数：人多降风险，但每人要付工钱。每个地区的匪寨有固定股数，剿尽后不会无限再生；剿匪需要部曲与时间。整编俘虏会得到一队低忠心的兵，打散则更稳但少人。</p></section>
           <section><span class="help-num">三</span><h4>投主与猜疑</h4><p>投效一方可得官职与初始部曲，参与朝堂。在任时不能再投他人；辞官去职后可重新择主，但自立之后便不再以臣属身份投人。军功、兵权与自立倾向都会让主上猜疑。上策不一定是继续立功，行贿、表忠、献城、或者先下手为强，都能活命。</p></section>
-          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战法有突击、齐射、固守、诈败、鼓阵、死战和招降。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。主力与别部可在不同城池驻军、各设主帅；出击时选择具体军队，只能攻击驻地粮道相邻的敌城，交战立即结算胜负与折损。</p></section>
-          <section><span class="help-num">五</span><h4>各军、粮道与立即交战</h4><p>主力与别部可以在不同城池驻军，每支军队可单独任命主帅。出击时先选军队，只能攻击其驻地粮道相邻的敌城；城中无粮或道路被围便不能出击。交战不再进入围城界面，而是立即结算胜负、折损、入城与州郡归附。</p></section>
+          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战法有突击、齐射、固守、诈败、鼓阵、死战和招降。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。主力与别部可在不同城池驻军、各设主帅；出击时选择具体军队，只能攻击驻地粮道相邻的敌城。攻城保留围城步骤，器械装备度越高，强攻越容易。</p></section>
+          <section><span class="help-num">五</span><h4>各军、粮道与攻城</h4><p>主力与别部可以在不同城池驻军，每支军队可单独任命主帅。出击时先选军队，只能攻击其驻地粮道相邻的敌城；城中无粮或道路被围便不能出击。攻城保留围城步骤，可围困、断粮、强攻、水攻或劝降。攻城器械装备度越高，强攻时守军城防优势越低，劝降也更容易。</p></section>
           <section><span class="help-num">六</span><h4>劝降与许诺</h4><p>劝降看兵力对比、守军士气、存粮、势力大小、你的声望、许诺的赏赐与诈术。许了重赏却不兑现，天下人会记住；诈降一旦被识破，守军反而同仇敌忾。</p></section>
           <section><span class="help-num">七</span><h4>水攻与天时</h4><p>只有临水、低洼、正值汛期或暴雨的城池才能水攻。先筑堰蓄水，再决堤灌城；城墙、仓廪、士气与人口都会受损。水攻不分军民，也会让你失去民心。</p></section>
           <section><span class="help-num">八</span><h4>舆图会随剧情展开</h4><p>舆图只显示你已探明或当前阶段的城池。城池按州、郡、县、镇、关、牙帐分级；颜色是势力，金线是你的粮道，红叉是交战。点击城池可看人口、世家、青壮、粮产、存粮与驿路。</p></section>
