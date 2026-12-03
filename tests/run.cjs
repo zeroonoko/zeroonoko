@@ -354,8 +354,7 @@ function rebelSetup(st) {
   await test('打开出击面板会揭示并允许进攻南梁边境', () => {
     const st = newGame();
     S.addUnit(st, { type: '步', size: 120, cityId: st.locationId, armor: 20 });
-    const revealed = S.revealFactionBorder(st);
-    assert.ok(revealed.length > 0);
+    S.revealFactionBorder(st);
     const hanzhong = S.getCity(st, 'hanzhong');
     assert.strictEqual(st.knownCities.includes('hanzhong'), true);
     assert.strictEqual(S.isFactionBorderCity(st, 'hanzhong'), true);
@@ -449,6 +448,38 @@ function rebelSetup(st) {
       const ev = D.buildLocal(st, { reason: 'court' });
       if (ev) assert.strictEqual(blocked.has(ev.key), false, `不应刷新 ${ev.key}`);
     }
+  });
+
+  await test('开局即可看见地图上所有城池', () => {
+    const st = newGame();
+    assert.strictEqual(st.knownCities.length, st.cities.length);
+    assert.ok(st.knownCities.includes('jiankang') && st.knownCities.includes('changan'));
+  });
+
+  await test('投尔朱荣后会被询问河阴、洛阳与六镇处置并影响时间线', async () => {
+    const st = newGame();
+    st.world.rebellionTriggered = true;
+    st.world.guanlongTriggered = true;
+    st.world.hebeiTriggered = true;
+    st.world.erzhuTriggered = true;
+    st.date.year = 528;
+    st.date.month = 3;
+    S.activateFaction(st, 'erzhu');
+    assert.strictEqual(S.joinFaction(st, 'erzhu').ok, true);
+    S.checkTimers(st);
+    assert.strictEqual(st.world.pendingMajor, 'erzhu_council');
+    const q1 = D.major(st, 'erzhu_council');
+    await D.resolve(st, q1, 0);
+    assert.ok(st.world.erzhuChoices.heyin);
+    assert.strictEqual(st.world.pendingMajor, 'erzhu_capital');
+    const q2 = D.major(st, 'erzhu_capital');
+    await D.resolve(st, q2, 0);
+    assert.ok(st.world.erzhuChoices.capital);
+    assert.strictEqual(st.world.pendingMajor, 'erzhu_talent');
+    const q3 = D.major(st, 'erzhu_talent');
+    await D.resolve(st, q3, 0);
+    assert.strictEqual(st.world.erzhuCouncilDone, true);
+    assert.ok(st.world.erzhuChoices.talent);
   });
 
   await test('辖区匪患肃清后不再刷新小规模交战任务', () => {
