@@ -305,7 +305,8 @@
       key: 'rouran_riders',
       tags: ['战事', '边地'],
       combat: true,
-      when: (st) => atFrontier(st) && recencyOk(st, 'rouran_riders', 35) && !S.getFlag(st, 'no_rouran_riders'),
+      when: (st) => atFrontier(st) && st.player.faction !== 'rouan' && st.court.liegeFaction !== 'rouan'
+        && recencyOk(st, 'rouran_riders', 35) && !S.getFlag(st, 'no_rouran_riders'),
       weight: (st) => 5.8 + (st.world.tension > 45 ? 1.7 : 0),
       build: (st) => {
         const rider = D.cast(st, 'rouran_rider', '柔然游骑', 'rouan');
@@ -718,7 +719,7 @@
     {
       key: 'promotion_talk',
       tags: ['仕途', '朝堂'],
-      when: (st) => st.court.liege && recencyOk(st, 'promotion_talk', 70) && st.player.rank < BW.RANKS.length - 1,
+      when: (st) => S.isWeiCourt(st) && recencyOk(st, 'promotion_talk', 70) && st.player.rank < BW.RANKS.length - 1,
       weight: (st) => 3.8 + (st.player.merit >= (S.nextRank(st)?.merit || 999) * 0.6 ? 2.2 : 0),
       build: (st) => {
         const clerk = D.cast(st, 'court_clerk', '主簿', st.player.faction);
@@ -777,7 +778,7 @@
     {
       key: 'audit',
       tags: ['朝堂', '贪墨'],
-      when: (st) => st.court.liege && (st.player.corruption >= 8 || S.getFlag(st, 'skim_pay')) && recencyOk(st, 'audit', 90),
+      when: (st) => S.isWeiCourt(st) && (st.player.corruption >= 8 || S.getFlag(st, 'skim_pay')) && recencyOk(st, 'audit', 90),
       weight: (st) => 4.5 + st.player.corruption * 0.15,
       build: (st) => {
         const inspector = D.cast(st, 'inspector', '监军', 'wei');
@@ -886,7 +887,8 @@
       key: 'supply_cut',
       tags: ['战事', '粮道'],
       combat: true,
-      when: (st) => (st.world.wars.length > 1 || st.world.rebellionTriggered) && (hasTroops(st) || S.territories(st).length) && recencyOk(st, 'supply_cut', 50),
+      when: (st) => !S.isRebelAligned(st) && (st.world.wars.length > 1 || st.world.rebellionTriggered)
+        && (hasTroops(st) || S.territories(st).length) && recencyOk(st, 'supply_cut', 50),
       weight: () => 5.5,
       build: (st) => {
         const captain = D.cast(st, 'supply_captain', '护粮校尉', st.player.faction);
@@ -1203,7 +1205,7 @@
       key: 'winter_supply',
       tags: ['军旅', '冬天'],
       combat: true,
-      when: (st) => hasTroops(st) && S.isWinter(st) && recencyOk(st, 'winter_supply', 60),
+      when: (st) => !S.isRebelAligned(st) && hasTroops(st) && S.isWinter(st) && recencyOk(st, 'winter_supply', 60),
       weight: () => 5.5,
       build: (st) => {
         return D.makeEvent(st, {
@@ -1264,7 +1266,7 @@
     {
       key: 'suspicion_crisis',
       tags: ['朝堂', '危机'],
-      when: (st) => highSuspicion(st) && recencyOk(st, 'suspicion_crisis', 45),
+      when: (st) => S.isWeiCourt(st) && highSuspicion(st) && recencyOk(st, 'suspicion_crisis', 45),
       weight: (st) => 13 + st.court.suspicion * 0.05,
       build: (st) => {
         const envoy = D.cast(st, 'suspicion_envoy', '中使', st.player.faction);

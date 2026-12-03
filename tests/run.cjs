@@ -391,6 +391,50 @@ function rebelSetup(st) {
     assert.ok(owned.every((n) => n >= 1), `三派都应有城池：${owned.join('/')}`);
   });
 
+  await test('投效六镇义军会取消魏廷平叛并关闭相关剧情', () => {
+    const st = newGame();
+    st.world.rebellionTriggered = true;
+    st.world.suppression = { active: true, progress: 20, victories: 1, deadlineDay: S.dayIndex(st) + 100 };
+    S.activateFaction(st, 'liuzhen');
+    const r = S.joinFaction(st, 'liuzhen');
+    assert.strictEqual(r.ok, true, r.reason);
+    assert.strictEqual(st.player.faction, 'liuzhen');
+    assert.strictEqual(st.world.suppression.active, false);
+    assert.strictEqual(S.isRebelAligned(st), true);
+    assert.strictEqual(S.canRequestSuppression(st).ok, false);
+    assert.strictEqual(S.suppressionTabVisible(st), false);
+    assert.strictEqual(S.isWeiCourt(st), false);
+  });
+
+  await test('旧存档中投了六镇却仍是魏臣会自动修复对齐', () => {
+    const st = newGame();
+    st.player.faction = 'wei';
+    st.court.liege = null;
+    st.story.flags.joined_liuzhen = true;
+    st.world.rebellionTriggered = true;
+    st.world.suppression = { active: true, progress: 10, victories: 0, deadlineDay: S.dayIndex(st) + 100 };
+    S.ensureWorldExtras(st);
+    assert.strictEqual(st.player.faction, 'liuzhen');
+    assert.strictEqual(st.court.liegeFaction, 'liuzhen');
+    assert.strictEqual(st.world.suppression.active, false);
+    assert.strictEqual(S.suppressionTabVisible(st), false);
+  });
+
+  await test('六镇义军不会刷新魏廷监军、平叛类剧情', () => {
+    const st = newGame();
+    S.activateFaction(st, 'liuzhen');
+    S.joinFaction(st, 'liuzhen');
+    st.player.corruption = 60;
+    st.court.suspicion = 100;
+    st.player.rank = 3;
+    st.world.rebellionTriggered = true;
+    const blocked = new Set(['promotion_talk', 'audit', 'suspicion_crisis', 'supply_cut', 'winter_supply']);
+    for (let i = 0; i < 50; i++) {
+      const ev = D.buildLocal(st, { reason: 'court' });
+      if (ev) assert.strictEqual(blocked.has(ev.key), false, `不应刷新 ${ev.key}`);
+    }
+  });
+
   await test('辖区匪患肃清后不再刷新小规模交战任务', () => {
     const st = newGame();
     const region = S.currentCity(st).region;

@@ -376,6 +376,19 @@
         };
       }
     });
+    st.court = st.court || { liege: null, favor: 0, suspicion: 0, merit: 0 };
+    if (!st.court.liegeFaction && st.court.liege) st.court.liegeFaction = st.player.faction;
+    if (st.story?.flags?.joined_liuzhen && st.player.faction !== 'liuzhen') {
+      st.player.faction = 'liuzhen';
+      st.court.liege = '破六韩拔陵';
+      st.court.liegeFaction = 'liuzhen';
+      st.court.liegeName = '破六韩拔陵';
+      st.player.title = '幢主';
+      st.player.joinedOnce = true;
+    }
+    if (st.world.suppression?.active && !S.isWeiCourt(st)) {
+      S.failSuppression(st, '你已不在魏廷麾下，平叛诏书作废。');
+    }
   };
 
   S.ensureClanRelations = function (city) {
@@ -2685,6 +2698,9 @@
     if (factionId === st.player.faction && st.court.liege) return { ok: false, reason: '你已在此势力之中。' };
     const oldFaction = st.player.faction;
     const oldLiege = st.court.liege;
+    if (st.world.suppression?.active && factionId !== st.court.liegeFaction) {
+      S.failSuppression(st, '你改换门庭，魏廷的平叛诏书随之作废。');
+    }
     if (oldFaction === 'player' && factionId !== 'player') {
       // 带着自己的地盘投效：城池名义上归入新主，实际仍由你治理。
       st.cities.forEach((c) => {
@@ -2713,6 +2729,8 @@
       S.addChronicle(st, `你离开${S.faction(st, oldFaction)?.name || oldFaction}，改投${faction.name}。`, 'betrayal');
     }
     st.player.faction = factionId;
+    st.story.flags = st.story.flags || {};
+    st.story.flags.joined_liuzhen = factionId === 'liuzhen';
     st.world.activeFactions = U.uniq([...st.world.activeFactions, factionId]);
     st.court.liege = faction.liege;
     st.court.liegeFaction = factionId;
@@ -2756,6 +2774,7 @@
     const factionId = st.player.faction;
     const faction = S.faction(st, factionId);
     if (st.world.suppression?.active) S.failSuppression(st, '你辞去官身，平叛军务随之解除。');
+    if (st.story?.flags) st.story.flags.joined_liuzhen = false;
     st.court.liege = null;
     st.court.liegeFaction = null;
     st.court.liegeName = '';
@@ -2896,6 +2915,7 @@
     if (!check.ok) return { ok: false, reason: check.reasons.join('；') };
     const oldFaction = st.player.faction;
     if (st.world.suppression?.active) S.failSuppression(st, '你据城自立，朝廷的平叛军务就此中断。');
+    if (st.story?.flags) st.story.flags.joined_liuzhen = false;
     st.player.faction = 'player';
     st.player.title = '镇北将军';
     st.player.rank = Math.max(st.player.rank, 3);
@@ -2929,12 +2949,24 @@
     return !!(meta && meta.rebel);
   };
 
+  S.isRebelAligned = function (st) {
+    if (!st) return false;
+    if (st.player?.faction && S.isRebelFaction(st, st.player.faction)) return true;
+    if (st.court?.liegeFaction && S.isRebelFaction(st, st.court.liegeFaction)) return true;
+    return !!st.story?.flags?.joined_liuzhen;
+  };
+
+  S.isWeiCourt = function (st) {
+    return !!(st && st.court?.liegeFaction === 'wei' && !S.isRebelAligned(st));
+  };
+
   S.rebelFactions = function (st) {
     return Object.values(st.factions || {}).filter((f) => f && f.active && S.isRebelFaction(st, f.id));
   };
 
   S.suppressionTargets = function (st) {
     if (!st.court.liege) return [];
+    if (!S.isWeiCourt(st)) return [];
     const liege = st.court.liegeFaction || st.player.faction;
     if (!liege || S.isRebelFaction(st, liege)) return [];
     return st.cities.filter((c) => S.isRebelFaction(st, c.faction)
@@ -2980,7 +3012,7 @@
   S.suppressionTabVisible = function (st) {
     return !!(st.court.liege
       && st.world.rebellionTriggered
-      && !S.isRebelFaction(st, st.player.faction));
+      && S.isWeiCourt(st));
   };
 
   S.canRequestSuppression = function (st) {
@@ -2988,7 +3020,8 @@
     if (sup && sup.active) return { ok: false, reason: '平叛军务正在进行。', targets: [] };
     if (!st.world.rebellionTriggered) return { ok: false, reason: '六镇尚未举义，朝廷尚未开平叛之科。', targets: [] };
     if (!st.court.liege) return { ok: false, reason: '你尚无主上，不能奉诏平叛。先投效一方。', targets: [] };
-    if (S.isRebelFaction(st, st.player.faction)) return { ok: false, reason: '你已身在义军之中，朝廷不会把平叛之权交给你。', targets: [] };
+    if (S.isRebelAligned(st)) return { ok: false, reason: '你已身在义军之中，魏廷不会把平叛之权交给你。', targets: [] };
+    if (!S.isWeiCourt(st)) return { ok: false, reason: '平叛是魏廷军务；你当前的主上并非魏廷。', targets: [] };
     const liege = st.court.liegeFaction || st.player.faction;
     const targets = S.suppressionTargets(st);
     if (!targets.length) return { ok: false, reason: '目下没有与你主上交战的贼城。', targets: [] };
@@ -3103,6 +3136,7 @@
   S.recordSuppressionCapture = function (st, city, oldFaction, newFaction) {
     const sup = st.world.suppression;
     if (!sup || !sup.active) return [];
+    if (!S.isWeiCourt(st)) return [];
     if (!S.isRebelFaction(st, oldFaction)) return [];
     if (newFaction !== st.player.faction && newFaction !== 'player') return [];
     const points = S.suppressionWeight(city);
@@ -3130,6 +3164,9 @@
   S.checkSuppression = function (st) {
     const sup = st.world.suppression;
     if (!sup || !sup.active) return [];
+    if (!S.isWeiCourt(st)) {
+      return S.failSuppression(st, '你已不在魏廷麾下，平叛诏书作废。');
+    }
     if (S.dayIndex(st) > sup.deadlineDay) {
       return S.failSuppression(st, '平叛军务逾期，贼势未平。');
     }
@@ -3438,6 +3475,18 @@
     st.player.joinedOnce = !!(st.player.joinedOnce || st.court.liege);
     st.court.appointment = st.court.appointment || '';
     st.world.suppression = st.world.suppression || null;
+    // 修复旧存档里“投了六镇却仍是魏臣”的对齐错误。
+    if (st.story.flags.joined_liuzhen && st.player.faction !== 'liuzhen') {
+      st.player.faction = 'liuzhen';
+      st.court.liege = '破六韩拔陵';
+      st.court.liegeFaction = 'liuzhen';
+      st.court.liegeName = '破六韩拔陵';
+      st.player.title = '幢主';
+      st.player.joinedOnce = true;
+    }
+    if (st.world.suppression?.active && !S.isWeiCourt(st)) {
+      S.failSuppression(st, '你已不在魏廷麾下，平叛诏书作废。');
+    }
     st.player.fame = st.player.fame || 0;
     st.player.rank = st.player.rank || 0;
     st.ui = st.ui || {};
