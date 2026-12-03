@@ -2506,6 +2506,117 @@
     return reports;
   };
 
+  S.isIndependentFaction = function (st) {
+    return !!(st && st.player?.faction === 'player' && !st.court?.liege);
+  };
+
+  S.aidChance = function (st, factionId) {
+    const faction = S.faction(st, factionId);
+    if (!faction || !faction.active) return 0;
+    if (factionId === st.player.faction) return 0;
+    if (S.isAtWar(st, st.player.faction, factionId)) return 0;
+    const relation = st.player.relations?.[factionId] || 0;
+    const ownEnemies = (st.world.wars || [])
+      .filter((w) => w[0] === st.player.faction || w[1] === st.player.faction)
+      .map((w) => (w[0] === st.player.faction ? w[1] : w[0]));
+    const commonEnemy = ownEnemies.find((enemy) => S.isAtWar(st, factionId, enemy));
+    const chance = 22 + relation * 0.55 + (st.player.fame || 0) * 0.8 + (commonEnemy ? 16 : 0);
+    return U.clamp(Math.round(chance), 5, 88);
+  };
+
+  S.aidCandidates = function (st) {
+    if (!S.isIndependentFaction(st)) return [];
+    return Object.values(st.factions || {})
+      .filter((f) => f && f.active && !f.hidden && f.id !== st.player.faction)
+      .map((faction) => ({
+        faction,
+        relation: Math.round(st.player.relations?.[faction.id] || 0),
+        chance: S.aidChance(st, faction.id),
+      }))
+      .filter((x) => x.chance > 0)
+      .sort((a, b) => b.chance - a.chance);
+  };
+
+  S.requestAid = function (st, factionId, opts = {}) {
+    if (!S.isIndependentFaction(st)) {
+      return { ok: false, reason: '只有独立势力才能自行遣使求援；臣属应通过主上请援。' };
+    }
+    const target = S.aidCandidates(st).find((x) => x.faction.id === factionId);
+    if (!target) return { ok: false, reason: '此势力不愿或不能与你通使。' };
+    st.player.relations = st.player.relations || {};
+    const day = S.dayIndex(st);
+    const last = st.world.aidLastDay;
+    if (last != null && day - last < 60) {
+      return { ok: false, reason: `上一批使者尚未归来，还需 ${60 - (day - last)} 日。` };
+    }
+    const silverCost = 70;
+    const grainCost = 40;
+    if (st.resources.silver < silverCost || st.resources.grain < grainCost) {
+      return { ok: false, reason: `求援需备礼银 ${silverCost} 两、粮 ${grainCost} 石。` };
+    }
+    st.resources.silver -= silverCost;
+    st.resources.grain -= grainCost;
+    st.stats.moneySpent += silverCost;
+    st.world.aidLastDay = day;
+    const chance = target.chance;
+    const roll = U.rand(0, 100);
+    if (!opts.force && roll > chance) {
+      st.player.relations[factionId] = U.clamp((st.player.relations[factionId] || 0) - 2, -100, 100);
+      S.addWorldLog(st, `【求援】${target.faction.name}收下礼物，却只回了一封空泛的慰书。`);
+      return { ok: false, refused: true, reason: `${target.faction.name}婉拒了你的求援。` };
+    }
+
+    const enemy = (st.world.wars || [])
+      .filter((w) => w[0] === st.player.faction || w[1] === st.player.faction)
+      .map((w) => (w[0] === st.player.faction ? w[1] : w[0]))
+      .find((id) => !S.isAtWar(st, factionId, id));
+    let kind = opts.forceAid;
+    if (!kind) kind = enemy && U.chance(42) ? 'diversion' : (U.chance(38) ? 'supplies' : 'troops');
+
+    st.player.relations[factionId] = U.clamp((st.player.relations[factionId] || 0) + 3, -100, 100);
+    if (kind === 'diversion' && enemy) {
+      S.declareWar(st, factionId, enemy, `${target.faction.name}应你之请，出兵牵制${S.faction(st, enemy)?.name || enemy}。`);
+      S.addWorldLog(st, `【援兵】${target.faction.name}应你之请，向${S.faction(st, enemy)?.name || enemy}用兵。`);
+      return { ok: true, kind: 'diversion', faction: target.faction, enemy };
+    }
+    if (kind === 'supplies') {
+      const silver = 90 + Math.round((st.player.fame || 0) * 0.8);
+      const grain = 80 + Math.round((st.player.fame || 0) * 0.6);
+      st.resources.silver += silver;
+      st.resources.grain += grain;
+      S.addWorldLog(st, `【援粮】${target.faction.name}送来银 ${silver} 两、粮 ${grain} 石。`);
+      return { ok: true, kind: 'supplies', faction: target.faction, silver, grain };
+    }
+
+    const size = U.clamp(Math.round(180 + (st.player.fame || 0) * 2.2 + target.relation * 0.6), 160, 420);
+    const unit = S.makeUnit(st, {
+      type: '步',
+      size,
+      name: `${target.faction.name}援军`,
+      loyalty: 56,
+      training: 48,
+      morale: 58,
+      armor: 18,
+      cityId: st.locationId,
+    });
+    const d = {
+      id: `aid_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`,
+      name: `${target.faction.name}援军`,
+      units: [unit],
+      generalId: null,
+      locationId: st.locationId,
+      homeId: st.locationId,
+      destinationId: null,
+      daysLeft: 0,
+      status: '驻守',
+      createdDay: day,
+      aidFrom: factionId,
+    };
+    st.detachments.push(d);
+    S.addWorldLog(st, `【援军】${target.faction.name}遣 ${size} 人入援，驻于${S.currentCity(st)?.name || '你处'}。`);
+    return { ok: true, kind: 'troops', faction: target.faction, detachment: d, size };
+  };
+
   S.enemyOffensive = function (st, opts = {}) {
     const factionId = st.player.faction;
     if (!factionId || st.world.pendingDefense) return null;
@@ -3629,6 +3740,7 @@
       S.failSuppression(st, '你已不在魏廷或建康朝廷麾下，平叛诏书作废。');
     }
     st.player.fame = st.player.fame || 0;
+    st.player.relations = st.player.relations || {};
     st.player.rank = st.player.rank || 0;
     st.ui = st.ui || {};
     st.ui.autoTimeline = !!st.ui.autoTimeline;

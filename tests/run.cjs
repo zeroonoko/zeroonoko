@@ -543,6 +543,29 @@ function rebelSetup(st) {
     assert.ok(S.siegeGearFactor(20) > 0);
   });
 
+  await test('独立势力可以遣使求援并获得援军', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    st.court.liege = null;
+    st.court.liegeFaction = null;
+    st.factions.player.active = true;
+    S.activateFaction(st, 'liang');
+    st.player.relations = st.player.relations || {};
+    st.player.relations.liang = 100;
+    st.player.fame = 80;
+    st.resources.silver = 500;
+    st.resources.grain = 500;
+    assert.strictEqual(S.isIndependentFaction(st), true);
+    const candidates = S.aidCandidates(st);
+    assert.ok(candidates.some((c) => c.faction.id === 'liang'));
+    const aid = S.requestAid(st, 'liang', { force: true, forceAid: 'troops' });
+    assert.strictEqual(aid.ok, true, aid.reason);
+    assert.equal(aid.kind, 'troops');
+    assert.ok(st.detachments.some((d) => d.aidFrom === 'liang'));
+    assert.ok(st.world.aidLastDay != null);
+    assert.strictEqual(S.requestAid(st, 'liang', { force: true }).ok, false);
+  });
+
   await test('向敌对势力宣战前需要本势力认可', () => {
     const st = newGame();
     st.court.liege = '魏帝元诩';

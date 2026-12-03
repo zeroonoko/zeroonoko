@@ -666,6 +666,7 @@
         }
         if (id === 'pacify-bandits') { A.pacifyBandits(st); return; }
         if (id === 'open-suppression') { UI.activeTab = 'suppress'; UI.renderTabs(); UI.renderSide(); return; }
+        if (id === 'seek-aid') { UI.openAid(st); return; }
         if (id === 'request-suppression') { UI.requestSuppression(st); return; }
         if (id === 'suppression-cycle') { S.cycleSuppressionTarget(st); UI.renderSide(); return; }
         if (id === 'suppression-attack') {
@@ -1052,6 +1053,10 @@
           <section class="side-section court-hint">
             <div class="hint-icon">孤</div>
             <p>没有主上，就没有平叛的诏书；但也没有人再能猜忌你。自立，或在这边地重新挣一个出身。</p>
+          </section>
+          <section class="side-section">
+            <button class="btn btn-primary btn-block" data-side-action="seek-aid">遣使求援</button>
+            <p class="side-note">独立势力没有主上可请援，只能以礼银和粮秣遣使，向尚未交战的势力借兵、借粮或请其牵制敌军。</p>
           </section>`;
       }
       const lords = A.availableLords(st).slice(0, 4);
@@ -1301,6 +1306,7 @@
         </div>
         ${joined ? '<p class="side-note world-join-note">你已择主，不能再投他人；若辞官去职，便可重新择主。</p>' : ''}
         ${independent ? '<p class="side-note world-join-note">你已自立旗号，不再以臣属身份投效他人。</p>' : ''}
+        ${independent ? '<button class="btn btn-primary btn-block" data-side-action="seek-aid">遣使求援</button>' : ''}
         <div class="world-factions">${factionsHTML}</div>
         ${wars ? `<div class="war-list"><span>交兵</span>${wars}</div>` : ''}
         ${coalitionsHTML ? `<div class="coalition-list"><span>盟军</span>${coalitionsHTML}</div>` : ''}
@@ -2470,6 +2476,71 @@
     });
   };
 
+  UI.openAid = function (st) {
+    if (!S.isIndependentFaction(st)) {
+      UI.toast('只有独立势力才能自行遣使求援。', 'warn', 4800);
+      return;
+    }
+    const candidates = S.aidCandidates(st);
+    const rows = candidates.map((c) => {
+      const common = (st.world.wars || []).some((w) => {
+        const own = w[0] === st.player.faction ? w[1] : w[1] === st.player.faction ? w[0] : null;
+        return own && S.isAtWar(st, c.faction.id, own);
+      });
+      return `<button class="lord-card" data-aid-faction="${c.faction.id}">
+        <span class="lord-seal" style="--faction:${c.faction.color}">${esc(c.faction.seal || '援')}</span>
+        <span class="lord-copy"><b>${esc(c.faction.name)} <small>${esc(c.faction.ruler || '')}</small></b>
+          <em>关系 ${c.relation >= 0 ? '+' : ''}${c.relation} · 成算约 ${c.chance}%${common ? ' · 有共同敌人' : ''}</em></span>
+        <span class="lord-arrow">›</span>
+      </button>`;
+    }).join('');
+    const body = `
+      <p class="modal-lead">你没有主上可请援，只能遣使向其他势力借兵、借粮，或请他们出兵牵制你的敌人。使团需礼银 70 两、粮 40 石；同一势力每 60 日只能求援一次。</p>
+      <div class="lord-list">${rows || '<p class="muted">目下没有愿意与你通使的势力。先改善关系或结束与他们的战争。</p>'}</div>
+      <p class="side-note">成算受双方关系、你的声望与是否有共同敌人影响。对方可能借兵、送粮，也可能只答应牵制敌军。</p>`;
+    UI.openModal({
+      title: '遣使求援',
+      kicker: '独立势力 · 外交',
+      seal: '援',
+      size: 'md',
+      body,
+      footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">暂不遣使</button></div>',
+      onMount: (layer) => {
+        layer.querySelectorAll('[data-aid-faction]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const result = S.requestAid(st, b.dataset.aidFaction, { force: false });
+            UI.closeModal();
+            S.save(st);
+            UI.refresh();
+            if (!result.ok) {
+              UI.openModal({
+                title: result.refused ? '求援被拒' : '未能求援',
+                kicker: '外交',
+                seal: '援',
+                size: 'sm',
+                body: `<p class="modal-lead">${esc(result.reason)}</p>`,
+                footer: '<div class="modal-actions"><button class="btn btn-primary" data-modal-close="1">知道了</button></div>',
+              });
+              return;
+            }
+            let detail = '';
+            if (result.kind === 'troops') detail = `${esc(result.faction.name)}遣 ${U.fmtNum(result.size)} 人入援，已驻于你的驻地。`;
+            else if (result.kind === 'supplies') detail = `${esc(result.faction.name)}送来银 ${result.silver} 两、粮 ${result.grain} 石。`;
+            else if (result.kind === 'diversion') detail = `${esc(result.faction.name)}答应出兵牵制${esc(S.faction(st, result.enemy)?.name || result.enemy)}。`;
+            UI.openModal({
+              title: '援兵已至',
+              kicker: '外交 · 回书',
+              seal: '援',
+              size: 'sm',
+              body: `<p class="modal-lead">${detail || '对方答应了你的一部分请求。'}</p>`,
+              footer: '<div class="modal-actions"><button class="btn btn-primary" data-modal-close="1">收下</button></div>',
+            });
+          });
+        });
+      },
+    });
+  };
+
   UI.openSendDetachment = function (st, detachmentId) {
     const d = (st.detachments || []).find((x) => x.id === detachmentId);
     if (!d) return;
@@ -3009,7 +3080,7 @@
           </div>
           <p class="settings-note">存档保存在本机，不上传。重开一局会删除当前存档。</p>
         </div>
-        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.35</div>`,
+        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.36</div>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-setting-apply="1">保存设置</button></div>',
       onMount: (layer) => {
         let mode = s.aiMode;
@@ -3099,7 +3170,7 @@
         <div class="help-grid">
           <section><span class="help-num">一</span><h4>从一个人开始</h4><p>你起初只是六镇戍卒或江左士人。先募兵、巡边或跑一趟商路，攒出第一支部曲和第一笔银粮。没有部曲，就没有攻城与自立的资格。募兵人数可以直接输入任意数字，受官身统兵上限限制；耗银耗粮按实际成军人数结算。</p></section>
           <section><span class="help-num">二</span><h4>粮、钱、忠心</h4><p>每月自动发军饷、吃军粮。缺饷会掉忠心与士气；忠心低到一定程度，部曲会在夜里逃散或哗变。所在城池可入粮市：按当月市价买粮或卖粮，买卖会改变城中仓廪与守军可支天数。行商时可自定随行人数：人多降风险，但每人要付工钱。每个地区的匪寨有固定股数，剿尽后不会无限再生；剿匪需要部曲与时间。整编俘虏会得到一队低忠心的兵，打散则更稳但少人。</p></section>
-          <section><span class="help-num">三</span><h4>投主与猜疑</h4><p>投效一方可得官职与初始部曲，参与朝堂。在任时不能再投他人；辞官去职后可重新择主，但自立之后便不再以臣属身份投人。军功、兵权与自立倾向都会让主上猜疑。上策不一定是继续立功，行贿、表忠、献城、或者先下手为强，都能活命。</p></section>
+          <section><span class="help-num">三</span><h4>投主与猜疑</h4><p>投效一方可得官职与初始部曲，参与朝堂。在任时不能再投他人；辞官去职后可重新择主，但自立之后便不再以臣属身份投人。军功、兵权与自立倾向都会让主上猜疑。上策不一定是继续立功，行贿、表忠、献城、或者先下手为强，都能活命。独立势力没有主上可请援，可在朝堂或天下页遣使求援：礼银七十两、粮四十石，可借兵、借粮或请对方牵制敌军；关系、声望与共同敌人决定成算，每六十日一次。</p></section>
           <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战法有突击、齐射、固守、诈败、鼓阵、死战和招降。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。主力与别部可在不同城池驻军、各设主帅；出击时选择具体军队，可以进攻与本势力边境相邻的地方城市。攻城保留围城步骤，器械装备度越高，强攻越容易。向尚未交战的势力宣战，须先得本势力认可：有主上时需恩宠至少 10、军功至少 6，并耗恩宠 4、增猜疑 1；无主自立则自行决断。宣战后，敌方会逐月主动进攻你的边境城池：你在城中会转入守城战，不在城中则可能失守。</p></section>
           <section><span class="help-num">五</span><h4>各军、边境与攻城</h4><p>主力与别部可以在不同城池驻军，每支军队可单独任命主帅。可以进攻与本势力边境相邻的地方城市，不必是军队当前驻地旁边；全图已可见，出击面板会直接列出南梁的汉中、合肥、钟离、随郡、江陵、广陵与成都等边境目标。也可以先行军到本势力邻接的他势力城池，抵达后就地攻城。行商与行军可以抵达本势力控制城池或与其一驿相邻的他势力城池，但路线不能借道深入未接壤的远方。抵达敌城后可就地攻城。攻城保留围城步骤，可围困、断粮、强攻、水攻或劝降；攻城器械装备度越高，强攻时守军城防优势越低，劝降也更容易。</p></section>
           <section><span class="help-num">六</span><h4>劝降与许诺</h4><p>劝降看兵力对比、守军士气、存粮、势力大小、你的声望、许诺的赏赐与诈术。许了重赏却不兑现，天下人会记住；诈降一旦被识破，守军反而同仇敌忾。</p></section>

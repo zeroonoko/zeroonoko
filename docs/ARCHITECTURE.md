@@ -62,6 +62,7 @@ index.html
 - 尔朱氏在 `BW.FACTIONS.erzhu` 带 `boss/powerMult/rulerStats` 霸主参数，`S.factionStats` 应用战力倍率；`S.checkErzhuCollapse` 在晋阳失守或最后一城丢失时调用 `S.splitErzhuSuccessors`，把剩余城池按武川/怀朔/尔朱旧部分配并建立三派势力。
 - 阵营一致性由 `S.isRebelAligned`/`S.isWeiCourt`/`S.isSuppressionCourt` 统一判定；平叛页签、请缨与平叛目标允许魏廷或建康梁廷，魏廷专属朝堂事件仍只对魏廷开放。`S.joinFaction` 改换阵营时撤销平叛诏书，`S.ensureWorldExtras` 修复旧存档“已投六镇却仍是魏臣”的错位。
 - `S.warAuthorization`/`S.declareWarByPlayer` 为玩家请战入口：有主上时检查恩宠与军功并扣政治成本，无主时自主宣战；`S.enemyOffensive` 在月结中让敌方从边境主动进攻玩家势力，城中有玩家则转入守城战，否则按城防自动结算。
+- `S.isIndependentFaction`/`S.aidCandidates`/`S.requestAid` 为独立势力外交求援：消耗礼银粮秣，按关系、声望与共同敌人计算成算，可获援军别部、粮银或请对方牵制敌军。
 - `S.revealAllCities` 在初始化和迁移时揭示全图；`S.checkTimers` 按年月自动排入六镇、关陇、河北与尔朱荣大事件；尔朱荣军议链 `erzhu_council → erzhu_capital → erzhu_talent` 将军议选择写入 `world.erzhuChoices`，并影响势力战力、洛阳归属与三派分化。
 - 别部保存在 `st.detachments`，每支有自己的 units/general/location/status；`S.advanceDetachments` 随 `S.advanceDays` 推进，敌城抵达时调用 `S.resolveDetachmentAssault`。
 - 匪患保存在 `world.banditry[region]`，以 total/cleared 计数，清零后不再补充。
