@@ -856,6 +856,24 @@ function rebelSetup(st) {
     assert.strictEqual(st.player.successions, 1);
   });
 
+  await test('北朝会分裂为东西魏，并继续演化为北齐北周', () => {
+    const st = newGame();
+    assert.strictEqual(S.splitNorthernWei(st, 'east').ok, true);
+    assert.strictEqual(st.factions.eastern_wei.active, true);
+    assert.strictEqual(st.factions.western_wei.active, true);
+    assert.strictEqual(st.factions.wei.active, false);
+    assert.strictEqual(st.player.faction, 'eastern_wei');
+    assert.strictEqual(S.foundNorthernQi(st).ok, true);
+    assert.strictEqual(st.factions.northern_qi.active, true);
+    assert.strictEqual(st.factions.eastern_wei.active, false);
+    assert.strictEqual(S.foundNorthernZhou(st).ok, true);
+    assert.strictEqual(st.factions.northern_zhou.active, true);
+    assert.strictEqual(st.factions.western_wei.active, false);
+    assert.strictEqual(S.unifyNorthernDynasties(st).ok, true);
+    assert.strictEqual(st.factions.northern_qi.active, false);
+    assert.strictEqual(st.player.faction, 'northern_zhou');
+  });
+
   await test('手动档案槽与导出导入档案可读取', () => {
     const st = newGame();
     st.player.name = '档案测试';

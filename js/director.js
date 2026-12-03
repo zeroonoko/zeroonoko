@@ -2126,6 +2126,410 @@
         },
       });
     },
+    northern_split: function (st) {
+      return D.makeEvent(st, {
+        key: 'major_northern_split',
+        title: '邺城与长安',
+        scene: '洛阳 · 宫城',
+        speaker: { name: '高欢', title: '渤海王 · 东魏权臣', seal: '高' },
+        body: [
+          `永熙三年，孝武帝西奔长安，投宇文泰。高欢另立元善见为帝，迁都邺城。洛阳的宫门还没有关，天下的驿道已经分成两半。`,
+          `高欢在邺城，宇文泰在长安，一个握着河北与山东，一个握着关陇与河西。六镇的旧部、洛阳的朝臣、各地的豪强，都要在东西之间选一个位置。`,
+          `你站在洛阳的废墟边，看着两面的驿马同时出发。从今天起，大魏的旗还在，但天下已经不是原来那个大魏了。`,
+        ],
+        choices: [
+          C('随高欢东迁邺城', '东魏 · 河北与山东', {
+            merit: 4,
+            fame: 2,
+            flag: { north_side: 'east' },
+          }, '你随高欢东去。邺城的宫阙比洛阳更冷，但高欢的兵更盛。', {
+            apply: (state) => {
+              S.splitNorthernWei(state, 'east');
+              S.addWorldLog(state, '【分魏】你选择东魏，随高欢入邺城。');
+              return '你成了东魏的臣子。';
+            },
+          }),
+          C('西入关中，投宇文泰', '西魏 · 关陇与河西', {
+            merit: 4,
+            fame: 2,
+            flag: { north_side: 'west' },
+          }, '你西入潼关。长安的城头还挂着魏旗，城下却已经全是宇文泰的府兵。', {
+            apply: (state) => {
+              S.splitNorthernWei(state, 'west');
+              S.addWorldLog(state, '【分魏】你选择西魏，随宇文泰入长安。');
+              return '你成了西魏的臣子。';
+            },
+          }),
+          C('守洛阳旧都，拥兵观望', '旧都 · 两不相帮', {
+            merit: 2,
+            suspicion: 3,
+            flag: { north_side: 'watch' },
+          }, '你没有去邺城，也没有去长安。洛阳的残阳照在旧宫上，你知道自己已经回不去从前的朝堂了。', {
+            apply: (state) => {
+              S.splitNorthernWei(state);
+              state.world.tension = U.clamp(state.world.tension + 6, 0, 100);
+              S.addWorldLog(state, '【分魏】你留在洛阳，拥兵观望东西之争。');
+              return '你选择在旧都风口上站着。';
+            },
+          }),
+        ],
+        tags: ['大事件', '北朝', '东西魏'],
+        onResolve: (state) => {
+          if (!state.world.northernSplit) S.splitNorthernWei(state);
+          state.world.northernSplitEvent = true;
+          S.addChronicle(state, '北魏分为东魏、西魏。', 'major');
+          U.bus.emit('major', { st: state, key: 'northern_split' });
+          return '北方的天下，从此有了两个魏。';
+        },
+      });
+    },
+    northern_shayuan: function (st) {
+      return D.makeEvent(st, {
+        key: 'major_northern_shayuan',
+        title: '沙苑之战',
+        scene: '沙苑 · 渭北',
+        speaker: { name: '宇文泰', title: '西魏丞相', seal: '宇' },
+        body: [
+          `大统三年，高欢率十万大军渡河，入关中。宇文泰兵少粮乏，却决定在沙苑背水一战。`,
+          `芦苇在风里伏下去，西魏的府兵把兵刃藏在草中。宇文泰问你：“高欢兵多，我兵少。你说，是正面迎战，还是等他粮尽？”`,
+          `远处尘土遮天。你知道，这一仗若败，长安的门就开了。`,
+        ],
+        choices: [
+          C('随宇文泰伏兵芦苇，轻骑突袭', '西魏 · 以少胜多', {
+            merit: 7,
+            fame: 4,
+            flag: { shayuan: 'west' },
+          }, '你伏在芦苇里，等东魏军阵半渡。号角一起，西魏府兵从草中杀出，高欢的十万大军在沙苑溃散。', {
+            apply: (state) => {
+              state.world.tension = U.clamp(state.world.tension + 8, 0, 100);
+              S.addWorldLog(state, '【沙苑】宇文泰以少胜多，高欢东归，关中的局面稳住了。');
+              return '西魏赢下了立国以来最关键的一仗。';
+            },
+          }),
+          C('随高欢稳扎稳打，先断西魏粮道', '东魏 · 稳中求胜', {
+            merit: 4,
+            favor: 2,
+            flag: { shayuan: 'east' },
+          }, '你劝高欢先断渭北粮道。东魏军没有在沙苑全军压上，宇文泰也没有等到他想要的破绽。', {
+            apply: (state) => {
+              state.world.tension = U.clamp(state.world.tension + 4, 0, 100);
+              S.addWorldLog(state, '【沙苑】东魏稳扎稳打，双方在渭北相持。');
+              return '你没有让高欢把十万兵一次押上去。';
+            },
+          }),
+          C('按兵不动，保境安民', '观望 · 保存实力', {
+            merit: 2,
+            fame: -1,
+            flag: { shayuan: 'watch' },
+          }, '你没有卷入沙苑。东西两魏在渭北拼得两败俱伤，你的城池却还完整。', {
+            apply: (state) => {
+              const city = S.currentCity(state);
+              if (city) city.support = U.clamp(city.support + 6, 0, 100);
+              return '你选择了观望。';
+            },
+          }),
+        ],
+        tags: ['大事件', '北朝', '沙苑'],
+        onResolve: (state) => {
+          state.world.shayuanTriggered = true;
+          S.addChronicle(state, '沙苑之战，东西魏在关中对峙。', 'major');
+          U.bus.emit('major', { st: state, key: 'northern_shayuan' });
+          return '关中的风，暂时停了。';
+        },
+      });
+    },
+    northern_mangshan: function (st) {
+      return D.makeEvent(st, {
+        key: 'major_northern_mangshan',
+        title: '邙山之战',
+        scene: '邙山 · 洛阳北',
+        speaker: { name: '高欢', title: '东魏丞相', seal: '高' },
+        body: [
+          `大统九年，高欢与宇文泰在邙山决战。东魏的骑兵冲开西魏左翼，洛阳北面的山野里，旗帜倒了一地。`,
+          `侯景在阵前请战，高欢却看着西魏中军没有动。他问你：“宇文泰还在山上。是追，还是收兵？”`,
+          `邙山的土是红的。你知道，再往前一步，可能就是洛阳；也可能是另一场沙苑。`,
+        ],
+        choices: [
+          C('随高欢追击西魏中军', '东魏 · 邙山大胜', {
+            merit: 7,
+            fame: 3,
+            flag: { mangshan: 'east' },
+          }, '东魏骑兵追上山道。西魏中军溃散，宇文泰只带着少数亲随退回关中。', {
+            apply: (state) => {
+              state.world.tension = U.clamp(state.world.tension + 9, 0, 100);
+              S.addWorldLog(state, '【邙山】高欢大破西魏，洛阳北面的局面倒向东魏。');
+              return '东魏在邙山赢回了沙苑的债。';
+            },
+          }),
+          C('劝高欢收兵，先固洛阳', '持重 · 保存兵力', {
+            merit: 4,
+            favor: 1,
+            flag: { mangshan: 'hold' },
+          }, '你劝高欢收兵。邙山脚下留下了无数尸首，但东魏的主力还在。', {
+            apply: (state) => {
+              state.resources.grain += 100;
+              S.addWorldLog(state, '【邙山】东魏收兵，未再深入关中，洛阳暂时稳住。');
+              return '你选择了不把最后一口气也用掉。';
+            },
+          }),
+          C('收拢流民，救邙山百姓', '民心 · 声望', {
+            fame: 4,
+            merit: 1,
+            flag: { mangshan: 'people' },
+          }, '你没有追敌，而是带人把邙山下的流民迁进城。乱世里，活下来的人比旗帜更重要。', {
+            apply: (state) => {
+              const city = S.currentCity(state);
+              if (city) city.support = U.clamp(city.support + 8, 0, 100);
+              S.addWorldLog(state, '【邙山】你收拢流民，邙山百姓得以入城。');
+              return '你救下的人，会在很多年后还记得你的名字。';
+            },
+          }),
+        ],
+        tags: ['大事件', '北朝', '邙山'],
+        onResolve: (state) => {
+          state.world.mangshanTriggered = true;
+          S.addChronicle(state, '邙山之战，东西魏再决胜负。', 'major');
+          U.bus.emit('major', { st: state, key: 'northern_mangshan' });
+          return '洛阳北面的山，终于安静下来。';
+        },
+      });
+    },
+    northern_yubi: function (st) {
+      return D.makeEvent(st, {
+        key: 'major_northern_yubi',
+        title: '玉壁孤城',
+        scene: '玉壁 · 汾南',
+        speaker: { name: '韦孝宽', title: '西魏玉壁守将', seal: '韦' },
+        body: [
+          `大统十二年，高欢倾山东之兵攻玉壁。韦孝宽守城，箭石如雨，地道、土山、火船轮番而上，玉壁仍没有开。`,
+          `高欢在城下病倒，东魏军心开始浮动。韦孝宽派人问你：“城中粮少，但还能守。你是劝我降，还是陪我守到最后一刻？”`,
+          `汾水在城下流过。玉壁之后，就是关中。`,
+        ],
+        choices: [
+          C('助韦孝宽死守玉壁', '西魏 · 孤城不退', {
+            merit: 8,
+            fame: 5,
+            flag: { yubi: 'hold' },
+          }, '你把最后的粮草送进玉壁。高欢在城下病倒，东魏军终于解围而去。', {
+            apply: (state) => {
+              state.world.tension = U.clamp(state.world.tension + 8, 0, 100);
+              S.addWorldLog(state, '【玉壁】高欢攻玉壁不下，病倒军中，东魏退兵。');
+              return '玉壁守住了，关中也守住了。';
+            },
+          }),
+          C('劝高欢撤围，保东魏主力', '东魏 · 止损', {
+            merit: 4,
+            favor: 2,
+            flag: { yubi: 'withdraw' },
+          }, '你劝高欢不要再把兵填进玉壁。东魏退兵时，高欢的病已经重了。', {
+            apply: (state) => {
+              state.world.tension = U.clamp(state.world.tension + 3, 0, 100);
+              state.resources.grain += 80;
+              S.addWorldLog(state, '【玉壁】你劝高欢撤围，东魏保存了主力，但高欢病势加重。');
+              return '你让东魏少死了一些人。';
+            },
+          }),
+          C('开仓赈济汾南流民', '民心 · 声望', {
+            fame: 4,
+            merit: 2,
+            flag: { yubi: 'people' },
+          }, '玉壁未破，汾南的百姓却已经无家可归。你开仓放粮，把流民安置在后方。', {
+            apply: (state) => {
+              state.resources.grain = Math.max(0, state.resources.grain - 60);
+              const city = S.currentCity(state);
+              if (city) city.support = U.clamp(city.support + 7, 0, 100);
+              S.addWorldLog(state, '【玉壁】你开仓赈济汾南流民，声望渐起。');
+              return '你救不了这座城，但救了城下的人。';
+            },
+          }),
+        ],
+        tags: ['大事件', '北朝', '玉壁'],
+        onResolve: (state) => {
+          state.world.yubiTriggered = true;
+          S.addChronicle(state, '玉壁之战，高欢攻而不下，东魏由盛转衰。', 'major');
+          U.bus.emit('major', { st: state, key: 'northern_yubi' });
+          return '高欢的时代，正在玉壁城下慢慢结束。';
+        },
+      });
+    },
+    northern_qi: function (st) {
+      return D.makeEvent(st, {
+        key: 'major_northern_qi',
+        title: '邺城受禅',
+        scene: '邺城 · 南郊',
+        speaker: { name: '高洋', title: '齐王', seal: '高' },
+        body: [
+          `武定八年，高洋受东魏禅让，即皇帝位，国号齐，改元天保。邺城南郊的坛上，东魏的旗降下，北齐的旗升起。`,
+          `高洋站在坛上，脸色沉得像铁。他问你：“大魏的旧臣还在看着。你说，这天下是该杀，还是该用？”`,
+          `你听见坛下的甲叶响。一个旧朝正在结束，一个新朝还没有站稳。`,
+        ],
+        choices: [
+          C('拥立高洋，受禅建齐', '北齐 · 从龙之功', {
+            merit: 5,
+            fame: 2,
+            favor: 3,
+            flag: { qi: 'support' },
+          }, '你率先跪下。高洋看了你一眼，北齐的朝堂上从此有了你的位置。', {
+            apply: (state) => {
+              S.foundNorthernQi(state);
+              S.addWorldLog(state, '【受禅】高洋代东魏称帝，北齐立。');
+              return '你成了北齐的开国功臣。';
+            },
+          }),
+          C('保全东魏旧臣，缓和新旧之争', '旧臣 · 人心', {
+            fame: 4,
+            merit: 2,
+            flag: { qi: 'protect' },
+          }, '你替一批东魏旧臣求了情。高洋没有全杀，但也没有全信。', {
+            apply: (state) => {
+              S.foundNorthernQi(state);
+              state.world.tension = U.clamp(state.world.tension - 2, 0, 100);
+              S.addWorldLog(state, '【受禅】你保全东魏旧臣，北齐初立，朝局稍稳。');
+              return '你让新旧之间少流了一些血。';
+            },
+          }),
+          C('辞官归乡，不事二姓', '退隐 · 声望', {
+            fame: 3,
+            flag: { qi: 'retire' },
+          }, '你在受禅前夜离开邺城。高洋没有拦你，只在城头看了很久。', {
+            apply: (state) => {
+              S.foundNorthernQi(state);
+              state.court.favor = 0;
+              state.court.suspicion = 0;
+              S.addWorldLog(state, '【受禅】高洋建齐，你辞官归乡，不事二姓。');
+              return '你选择把名字留在旧朝的史书里。';
+            },
+          }),
+        ],
+        tags: ['大事件', '北朝', '北齐'],
+        onResolve: (state) => {
+          if (!state.world.qiFounded) S.foundNorthernQi(state);
+          state.world.qiFounded = true;
+          S.addChronicle(state, '高洋代东魏，北齐立。', 'major');
+          U.bus.emit('major', { st: state, key: 'northern_qi' });
+          return '邺城的旗换了颜色，北方的天还没有晴。';
+        },
+      });
+    },
+    northern_zhou: function (st) {
+      return D.makeEvent(st, {
+        key: 'major_northern_zhou',
+        title: '长安受禅',
+        scene: '长安 · 未央宫',
+        speaker: { name: '宇文护', title: '西魏大冢宰', seal: '宇' },
+        body: [
+          `西魏恭帝三年，宇文护逼恭帝禅位，立宇文觉为帝，国号周，史称北周。长安的宫城换了主人，关陇的府兵仍旧按着旧日的号令列阵。`,
+          `宇文护站在阶上，声音很轻：“西魏的旧臣、六镇的军府、关陇的豪强，都在看我们。你说，先立威，还是先安人？”`,
+          `你看见宇文觉坐在御座上，年轻得几乎不像一个皇帝。`,
+        ],
+        choices: [
+          C('拥立宇文觉，佐宇文护掌权', '北周 · 关陇新朝', {
+            merit: 5,
+            fame: 2,
+            favor: 3,
+            flag: { zhou: 'support' },
+          }, '你站在未央宫的阶下，成为北周开国朝堂的一员。宇文护记住了你的名字。', {
+            apply: (state) => {
+              S.foundNorthernZhou(state);
+              S.addWorldLog(state, '【受禅】宇文觉代西魏称帝，北周立。');
+              return '你成了北周的开国臣子。';
+            },
+          }),
+          C('先安关陇，缓称帝号', '持重 · 关陇人心', {
+            merit: 4,
+            fame: 2,
+            flag: { zhou: 'steady' },
+          }, '你劝宇文护先安关陇，再议帝号。宇文护没有采纳，但也没有怪你。', {
+            apply: (state) => {
+              S.foundNorthernZhou(state);
+              state.world.tension = U.clamp(state.world.tension - 2, 0, 100);
+              S.addWorldLog(state, '【受禅】北周初立，你主张先安关陇人心。');
+              return '你选择了先稳住脚下这块地。';
+            },
+          }),
+          C('辞官避祸，远离长安', '退隐 · 保身', {
+            fame: 2,
+            cunning: 2,
+            flag: { zhou: 'retire' },
+          }, '你在禅让前离开长安。宇文护没有追，只在城门下留了一句话：你会回来的。', {
+            apply: (state) => {
+              S.foundNorthernZhou(state);
+              state.court.favor = 0;
+              state.court.suspicion = 0;
+              S.addWorldLog(state, '【受禅】北周代西魏，你辞官避祸，远离长安。');
+              return '你选择先保住自己。';
+            },
+          }),
+        ],
+        tags: ['大事件', '北朝', '北周'],
+        onResolve: (state) => {
+          if (!state.world.zhouFounded) S.foundNorthernZhou(state);
+          state.world.zhouFounded = true;
+          S.addChronicle(state, '宇文氏代西魏，北周立。', 'major');
+          U.bus.emit('major', { st: state, key: 'northern_zhou' });
+          return '关中的新朝，开始磨它的刀。';
+        },
+      });
+    },
+    northern_unified: function (st) {
+      return D.makeEvent(st, {
+        key: 'major_northern_unified',
+        title: '周师东出',
+        scene: '晋阳 · 北齐旧都',
+        speaker: { name: '宇文邕', title: '北周武帝', seal: '周' },
+        body: [
+          `建德六年，北周武帝宇文邕亲率大军东出，攻破晋阳，直入邺城。北齐后主高纬弃城而走，山东之地尽归北周。`,
+          `晋阳的宫门开着，府库里的绢帛还整整齐齐。宇文邕站在高欢旧日的殿前，问你：“北齐已经亡了。你说，山东的人，该怎么收？”`,
+          `你听见城外的周军欢呼。北方的天下，第一次离一统这么近。`,
+        ],
+        choices: [
+          C('随周军入邺，收山东郡县', '北周 · 北方一统', {
+            merit: 8,
+            fame: 5,
+            flag: { north_unified: 'join' },
+          }, '你随周军进入邺城。北齐的旗落下，北周的旗升起，山东的郡县一城一城归附。', {
+            apply: (state) => {
+              S.unifyNorthernDynasties(state);
+              state.world.tension = U.clamp(state.world.tension + 10, 0, 100);
+              S.addWorldLog(state, '【平齐】北周灭北齐，北方重归一统。');
+              return '你亲眼看见了北方的一统。';
+            },
+          }),
+          C('保全北齐旧臣与百姓', '宽仁 · 山东人心', {
+            fame: 4,
+            merit: 3,
+            flag: { north_unified: 'protect' },
+          }, '你劝宇文邕少杀。邺城的旧臣与百姓，因此记住了北周的名字，也记住了你。', {
+            apply: (state) => {
+              S.unifyNorthernDynasties(state);
+              const city = S.getCity(state, 'yecheng');
+              if (city) city.support = U.clamp(city.support + 8, 0, 100);
+              S.addWorldLog(state, '【平齐】北周灭北齐，你保全山东旧臣与百姓。');
+              return '你让这场统一少流了一些血。';
+            },
+          }),
+          C('按兵不动，静观周齐相争', '观望 · 保存实力', {
+            merit: 2,
+            fame: -1,
+            flag: { north_unified: 'watch' },
+          }, '你没有出兵。北周与北齐在晋阳、邺城之间拼到最后一刻，你只守着自己的城。', {
+            apply: (state) => {
+              const city = S.currentCity(state);
+              if (city) city.support = U.clamp(city.support + 5, 0, 100);
+              return '你选择了观望。';
+            },
+          }),
+        ],
+        tags: ['大事件', '北朝', '北周灭齐'],
+        onResolve: (state) => {
+          if (!state.world.northUnified) S.unifyNorthernDynasties(state);
+          state.world.northUnified = true;
+          S.addChronicle(state, '北周灭北齐，北方一统。', 'major');
+          U.bus.emit('major', { st: state, key: 'northern_unified' });
+          return '北方的山河，终于落在了一面旗下。';
+        },
+      });
+    },
   };
 
   function triggerRebellionWorld(st) {
@@ -2238,6 +2642,8 @@
   const NORTHERN_MAJOR_KEYS = new Set([
     'six_garrisons', 'guanlong_rebellion', 'hebei_rebellion', 'erzhu_rise',
     'erzhu_council', 'erzhu_capital', 'erzhu_talent',
+    'northern_split', 'northern_shayuan', 'northern_mangshan', 'northern_yubi',
+    'northern_qi', 'northern_zhou', 'northern_unified',
   ]);
 
   D.major = function (st, key) {

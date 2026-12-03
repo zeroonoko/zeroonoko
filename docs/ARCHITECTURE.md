@@ -69,6 +69,7 @@ index.html
 - 玩家体质归零时，`UI.trySuccession` 取主力主将调用 `S.succeedWithGeneral`：继承势力、部曲与局面，移除该将并恢复体质；无主将才进入 `showGameOver`。
 - 每支别部通过 `d.generalId` 或 `d.commanderName` 拥有将领/代领；`S.detachmentCommander` 负责补齐代领，`S.assignDetachmentGeneral` 禁止把主力主帅同时调去别部，`S.splitArmy` 在拆兵时保留主力主帅。
 - `S.isSouthernOrigin` 判定江左出身；`S.checkTimers` 为其改排 `liang_northern_expedition`、`liang_chen_qingzhi`、`liang_houjing`、`liang_taicheng` 四段南梁主剧情，并用 `S.advanceNorthernBackground` 只推进北方背景；`D.major` 对江左角色屏蔽六镇/关陇/河北/尔朱主事件。
+- 北朝后期由 `S.ensureNorthernFactions` 建立东魏、西魏、北齐、北周四套势力模板；`S.splitNorthernWei` 按城位置分治，`S.foundNorthernQi`/`S.foundNorthernZhou`/`S.unifyNorthernDynasties` 完成代魏、灭齐与国灭入队。`S.checkTimers` 依次排入 `northern_split`、沙苑、邙山、玉壁、齐代魏、周代魏与周灭齐。
 - `S.revealAllCities` 在初始化和迁移时揭示全图；`S.checkTimers` 按年月自动排入六镇、关陇、河北与尔朱荣大事件；尔朱荣军议链 `erzhu_council → erzhu_capital → erzhu_talent` 将军议选择写入 `world.erzhuChoices`，并影响势力战力、洛阳归属与三派分化。
 - 别部保存在 `st.detachments`，每支有自己的 units/general/location/status；`S.advanceDetachments` 随 `S.advanceDays` 推进，敌城抵达时调用 `S.resolveDetachmentAssault`。
 - 匪患保存在 `world.banditry[region]`，以 total/cleared 计数，清零后不再补充。

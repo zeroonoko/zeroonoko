@@ -270,6 +270,14 @@
         liangChenTriggered: false,
         liangHoujingTriggered: false,
         liangSiegeTriggered: false,
+        northernSplit: false,
+        northernSplitEvent: false,
+        shayuanTriggered: false,
+        mangshanTriggered: false,
+        yubiTriggered: false,
+        qiFounded: false,
+        zhouFounded: false,
+        northUnified: false,
         liuzhenActive: false,
         hebeiActive: false,
         guanlongActive: false,
@@ -372,6 +380,7 @@
     st.generals = st.generals || [];
     st.detachments = st.detachments || [];
     st.detachments.forEach((d) => S.detachmentCommander(st, d));
+    S.ensureNorthernFactions(st);
     st.army = st.army || {};
     st.army.generalId = st.army.generalId || null;
     if (st.army.siegeGear == null) st.army.siegeGear = 10;
@@ -2031,6 +2040,166 @@
     }
   };
 
+  S.ensureNorthernFactions = function (st) {
+    const templates = {
+      eastern_wei: {
+        id: 'eastern_wei', name: '东魏', short: '东魏', seal: '东', color: '#b76a48', deep: '#6c3828',
+        capital: 'yecheng', ruler: '孝静帝元善见', liege: '高欢', court: '邺城霸府',
+        desc: '高欢挟孝静帝迁都邺城，据河北、河南与山东，与关中的西魏分庭抗礼。',
+        starter: '东魏六镇兵', culture: 'wei', hidden: false, active: false,
+        join: { rank: 2, troops: 420, silver: 50, grain: 40, unitType: '骑', title: '东魏都督', minFame: 10 },
+      },
+      western_wei: {
+        id: 'western_wei', name: '西魏', short: '西魏', seal: '西', color: '#4d7182', deep: '#2b4451',
+        capital: 'changan', ruler: '文帝元宝炬', liege: '宇文泰', court: '长安霸府',
+        desc: '宇文泰奉元宝炬都长安，据关陇与河西，行府兵、整吏治，与东魏争天下。',
+        starter: '关陇府兵', culture: 'wei', hidden: false, active: false,
+        join: { rank: 2, troops: 420, silver: 45, grain: 45, unitType: '步', title: '西魏都督', minFame: 10 },
+      },
+      northern_qi: {
+        id: 'northern_qi', name: '北齐', short: '齐', seal: '齐', color: '#c06b3f', deep: '#73351f',
+        capital: 'yecheng', ruler: '文宣帝高洋', liege: '高洋', court: '邺城皇宫',
+        desc: '高洋代东魏称帝，国号齐，都邺城。六镇鲜卑与河北豪强并立，国力一时冠于北方。',
+        starter: '北齐百保鲜卑', culture: 'wei', hidden: false, active: false,
+        join: { rank: 2, troops: 460, silver: 55, grain: 40, unitType: '骑', title: '北齐开府', minFame: 14 },
+      },
+      northern_zhou: {
+        id: 'northern_zhou', name: '北周', short: '周', seal: '周', color: '#3f6577', deep: '#233d4b',
+        capital: 'changan', ruler: '孝闵帝宇文觉', liege: '宇文护', court: '长安宫城',
+        desc: '宇文氏代西魏建周，都长安。府兵制与关陇集团并肩而起，终成吞并北齐的根基。',
+        starter: '北周府兵', culture: 'wei', hidden: false, active: false,
+        join: { rank: 2, troops: 460, silver: 50, grain: 45, unitType: '步', title: '北周开府', minFame: 14 },
+      },
+    };
+    Object.entries(templates).forEach(([id, tpl]) => {
+      if (!st.factions[id]) st.factions[id] = tpl;
+      const f = st.factions[id];
+      f.hidden = false;
+    });
+  };
+
+  S.northernSideOfCity = function (city) {
+    if (!city) return 'east';
+    const westRegions = ['关中', '陇右', '河西', '巴蜀', '荆襄'];
+    return (city.lon || 0) < 112 || westRegions.includes(city.region) ? 'west' : 'east';
+  };
+
+  S.splitNorthernWei = function (st, preferredSide = null) {
+    if (!st || st.world.northernSplit) return { ok: false, reason: '北方已经分治。' };
+    S.ensureNorthernFactions(st);
+    const weiCities = st.cities.filter((c) => c.faction === 'wei');
+    if (!weiCities.length) return { ok: false, reason: '大魏已无城池可分。' };
+    st.world.northernSplit = true;
+    st.world.northernSplitDay = S.dayIndex(st);
+    const playerCity = S.currentCity(st);
+    const playerSide = preferredSide || S.northernSideOfCity(playerCity);
+    weiCities.forEach((city) => {
+      const side = S.northernSideOfCity(city);
+      city.faction = side === 'west' ? 'western_wei' : 'eastern_wei';
+      if (city.governor !== 'player') city.governor = null;
+    });
+    S.activateFaction(st, 'eastern_wei');
+    S.activateFaction(st, 'western_wei');
+    if (st.factions.wei) {
+      st.factions.wei.active = false;
+      st.factions.wei.splitDay = S.dayIndex(st);
+    }
+    st.world.activeFactions = (st.world.activeFactions || []).filter((id) => id !== 'wei');
+    if (st.player.faction === 'wei') {
+      st.player.faction = playerSide === 'west' ? 'western_wei' : 'eastern_wei';
+    }
+    if (st.court.liegeFaction === 'wei') {
+      const side = playerSide === 'west' ? 'western_wei' : 'eastern_wei';
+      const f = S.faction(st, side);
+      st.court.liegeFaction = side;
+      st.court.liege = f?.liege || st.court.liege;
+      st.court.liegeName = f?.liege || st.court.liegeName;
+    }
+    S.declareWar(st, 'eastern_wei', 'western_wei', '高欢与宇文泰分挟魏帝，东西魏自此交兵。');
+    S.addWorldLog(st, '【分魏】高欢立元善见于邺城，宇文泰奉元宝炬于长安，东西魏分立。');
+    S.addChronicle(st, '北魏分裂为东魏、西魏。', 'major');
+    U.bus.emit('major', { st, key: 'northern_split' });
+    return { ok: true, playerSide, east: weiCities.filter((c) => c.faction === 'eastern_wei').length,
+      west: weiCities.filter((c) => c.faction === 'western_wei').length };
+  };
+
+  S.foundNorthernQi = function (st) {
+    if (!st || st.world.qiFounded) return { ok: false, reason: '北齐已立。' };
+    S.ensureNorthernFactions(st);
+    const old = S.faction(st, 'eastern_wei');
+    const cities = st.cities.filter((c) => c.faction === 'eastern_wei');
+    if (!old || !cities.length) return { ok: false, reason: '东魏已无立国之地。' };
+    st.world.qiFounded = true;
+    st.world.qiFoundedDay = S.dayIndex(st);
+    cities.forEach((city) => {
+      city.faction = 'northern_qi';
+      if (city.governor !== 'player') city.governor = null;
+    });
+    S.activateFaction(st, 'northern_qi');
+    if (st.player.faction === 'eastern_wei') st.player.faction = 'northern_qi';
+    if (st.court.liegeFaction === 'eastern_wei') {
+      st.court.liegeFaction = 'northern_qi';
+      st.court.liege = '高洋';
+      st.court.liegeName = '高洋';
+    }
+    S.factionDestroyed(st, 'eastern_wei', cities[0]);
+    S.addWorldLog(st, '【代魏】高洋受禅称帝，国号齐，东魏亡。');
+    S.addChronicle(st, '高洋代东魏，北齐立。', 'major');
+    U.bus.emit('major', { st, key: 'northern_qi' });
+    return { ok: true, cities: cities.length };
+  };
+
+  S.foundNorthernZhou = function (st) {
+    if (!st || st.world.zhouFounded) return { ok: false, reason: '北周已立。' };
+    S.ensureNorthernFactions(st);
+    const old = S.faction(st, 'western_wei');
+    const cities = st.cities.filter((c) => c.faction === 'western_wei');
+    if (!old || !cities.length) return { ok: false, reason: '西魏已无立国之地。' };
+    st.world.zhouFounded = true;
+    st.world.zhouFoundedDay = S.dayIndex(st);
+    cities.forEach((city) => {
+      city.faction = 'northern_zhou';
+      if (city.governor !== 'player') city.governor = null;
+    });
+    S.activateFaction(st, 'northern_zhou');
+    if (st.player.faction === 'western_wei') st.player.faction = 'northern_zhou';
+    if (st.court.liegeFaction === 'western_wei') {
+      st.court.liegeFaction = 'northern_zhou';
+      st.court.liege = '宇文护';
+      st.court.liegeName = '宇文护';
+    }
+    S.factionDestroyed(st, 'western_wei', cities[0]);
+    S.addWorldLog(st, '【代魏】宇文觉受禅称帝，国号周，西魏亡。');
+    S.addChronicle(st, '宇文氏代西魏，北周立。', 'major');
+    U.bus.emit('major', { st, key: 'northern_zhou' });
+    return { ok: true, cities: cities.length };
+  };
+
+  S.unifyNorthernDynasties = function (st) {
+    if (!st || st.world.northUnified) return { ok: false, reason: '北方已经统一。' };
+    S.ensureNorthernFactions(st);
+    const qiCities = st.cities.filter((c) => c.faction === 'northern_qi');
+    if (!qiCities.length) return { ok: false, reason: '北齐已无城池。' };
+    st.world.northUnified = true;
+    st.world.northUnifiedDay = S.dayIndex(st);
+    qiCities.forEach((city) => {
+      city.faction = 'northern_zhou';
+      if (city.governor !== 'player') city.governor = null;
+    });
+    S.activateFaction(st, 'northern_zhou');
+    if (st.player.faction === 'northern_qi') st.player.faction = 'northern_zhou';
+    if (st.court.liegeFaction === 'northern_qi') {
+      st.court.liegeFaction = 'northern_zhou';
+      st.court.liege = '宇文邕';
+      st.court.liegeName = '宇文邕';
+    }
+    S.factionDestroyed(st, 'northern_qi', qiCities[0]);
+    S.addWorldLog(st, '【平齐】北周武帝宇文邕攻灭北齐，北方重归一统。');
+    S.addChronicle(st, '北周灭北齐，北方一统。', 'major');
+    U.bus.emit('major', { st, key: 'northern_unified' });
+    return { ok: true, cities: qiCities.length };
+  };
+
   S.ensureErzhuSuccessorFactions = function (st) {
     const templates = {
       wuchuan_clique: {
@@ -2940,6 +3109,23 @@
     if (w.erzhuTriggered && !w.erzhuCouncilDone && !w.pendingMajor
       && S.playerServes(st, 'erzhu') && dateNum >= 52803) {
       w.pendingMajor = 'erzhu_council';
+    }
+
+    // 北魏后期的北朝主线：东西分治、沙苑、邙山、玉壁、齐周代魏与周灭齐。
+    if (!w.pendingMajor && dateNum >= 53401 && !w.northernSplitEvent) {
+      w.pendingMajor = 'northern_split';
+    } else if (!w.pendingMajor && dateNum >= 53710 && !w.shayuanTriggered) {
+      w.pendingMajor = 'northern_shayuan';
+    } else if (!w.pendingMajor && dateNum >= 54303 && !w.mangshanTriggered) {
+      w.pendingMajor = 'northern_mangshan';
+    } else if (!w.pendingMajor && dateNum >= 54610 && !w.yubiTriggered) {
+      w.pendingMajor = 'northern_yubi';
+    } else if (!w.pendingMajor && dateNum >= 55005 && !w.qiFounded) {
+      w.pendingMajor = 'northern_qi';
+    } else if (!w.pendingMajor && dateNum >= 55701 && !w.zhouFounded) {
+      w.pendingMajor = 'northern_zhou';
+    } else if (!w.pendingMajor && dateNum >= 57701 && !w.northUnified) {
+      w.pendingMajor = 'northern_unified';
     }
   };
 
@@ -3982,6 +4168,14 @@
     st.world.liangChenTriggered = !!st.world.liangChenTriggered;
     st.world.liangHoujingTriggered = !!st.world.liangHoujingTriggered;
     st.world.liangSiegeTriggered = !!st.world.liangSiegeTriggered;
+    st.world.northernSplit = !!st.world.northernSplit;
+    st.world.northernSplitEvent = !!st.world.northernSplitEvent;
+    st.world.shayuanTriggered = !!st.world.shayuanTriggered;
+    st.world.mangshanTriggered = !!st.world.mangshanTriggered;
+    st.world.yubiTriggered = !!st.world.yubiTriggered;
+    st.world.qiFounded = !!st.world.qiFounded;
+    st.world.zhouFounded = !!st.world.zhouFounded;
+    st.world.northUnified = !!st.world.northUnified;
     st.world.erzhuCouncilDone = !!st.world.erzhuCouncilDone;
     st.world.erzhuChoices = st.world.erzhuChoices || {};
     // 修复旧存档里“投了六镇却仍是魏臣”的对齐错误。
