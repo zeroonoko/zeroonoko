@@ -719,6 +719,10 @@
       gentryClans: clans,
       gentryRelation,
       clanRelations,
+      seat: extra.seat != null ? !!extra.seat : ['郡', '州', '都'].includes(level),
+      commandery: extra.commandery || null,
+      commanderyName: extra.commanderyName || null,
+      province: extra.province || regionKey,
       granary: extra.granary != null ? extra.granary : base.granary,
       maxGranary: 0,
       grainOutput,
@@ -1379,6 +1383,97 @@
     tags: ['州治', '坚城', '粮仓', '水攻'],
   });
 
+  /* 州郡属县：每个县挂在郡/州治所下，占领治所会触发州郡归附。 */
+  const COUNTY_SEEDS = [
+    ['shuofang', '朔方', 'shuozhou'], ['linhe', '临河', 'wuyuan'],
+    ['guangmu', '广牧', 'wuyuan'], ['dacheng', '大城', 'shuozhou'],
+    ['yangshan', '阳山', 'shengle'], ['guyang', '稒阳', 'shengle'],
+    ['sanfeng', '三封', 'wuyuan'], ['dingxiang', '定襄', 'yunzhong'],
+    ['chengle', '成乐', 'shengle'], ['shanwu', '善无', 'pingcheng'],
+    ['mayi', '马邑', 'pingcheng'], ['fanshi', '繁峙', 'pingcheng'],
+    ['sanggan', '桑干', 'pingcheng'], ['yuyang', '渔阳', 'youzhou'],
+    ['lulong', '卢龙', 'youzhou'], ['yongnu', '雍奴', 'fanyang'],
+    ['wuzhong', '无终', 'fanyang'], ['lingzhi', '令支', 'fanyang'],
+    ['nangong', '南宫', 'xindu'], ['fuliu', '扶柳', 'xindu'],
+    ['xiabo', '下博', 'xindu'], ['wuyi', '武邑', 'xindu'],
+    ['guangzong', '广宗', 'xindu'], ['quzhou', '曲周', 'yecheng'],
+    ['chizhang', '斥章', 'yecheng'], ['qixian', '祁县', 'jinyang'],
+    ['pingtao', '平陶', 'jinyang'], ['zhongdu', '中都', 'jinyang'],
+    ['yuxian', '盂县', 'jinyang'], ['yangqu', '阳曲', 'jinyang'],
+    ['yanshi', '偃师', 'luoyang'], ['gongxian', '巩县', 'luoyang'],
+    ['mianchi', '渑池', 'luoyang'], ['shanxian', '陕县', 'luoyang'],
+    ['yiyangx', '宜阳', 'luoyang'], ['weicheng', '渭城', 'changan'],
+    ['xianyang', '咸阳', 'changan'], ['xingping', '兴平', 'changan'],
+    ['gaoling', '高陵', 'changan'], ['didao', '狄道', 'longxi'],
+    ['weiyuan', '渭源', 'longxi'], ['lintao', '临洮', 'longxi'],
+    ['xianmei', '显美', 'guzang'], ['fanhe', '番禾', 'guzang'],
+    ['linze', '临泽', 'zhangye'], ['zhaowu', '昭武', 'zhangye'],
+    ['xiacai', '下蔡', 'shouyang'], ['pinga', '平阿', 'shouyang'],
+    ['yicheng', '义成', 'shouyang'], ['xiquyang', '西曲阳', 'shouyang'],
+    ['louxian', '娄县', 'wujun'], ['haiyu', '海虞', 'wujun'],
+    ['wuxi', '无锡', 'jinling'], ['yangxian', '阳羡', 'yixing'],
+    ['wucheng', '乌程', 'wuxing'], ['dangyang', '当阳', 'jiangling'],
+    ['zhijiang', '枝江', 'jiangling'], ['yiling', '夷陵', 'jiangling'],
+    ['yichengx', '宜城', 'xiangyang'], ['zhonglu', '中庐', 'xiangyang'],
+    ['pixian', '郫县', 'chengdu'], ['xindux', '新都', 'chengdu'],
+    ['linqiong', '临邛', 'chengdu'], ['shifang', '什邡', 'guanghan'],
+    ['luoxian', '雒县', 'guanghan'], ['mianzhu', '绵竹', 'guanghan'],
+    ['baozhong', '褒中', 'hanzhong'], ['chenggu', '城固', 'hanzhong'],
+    ['mianyang', '沔阳', 'hanzhong'], ['xixiang', '西乡', 'hanzhong'],
+  ];
+  const COUNTY_ROADS = [];
+  COUNTY_SEEDS.forEach((seed, i) => {
+    const [id, name, seatId] = seed;
+    const parent = CITIES.find((c) => c.id === seatId);
+    if (!parent) { console.warn('属县治所不存在', id, seatId); return; }
+    const angle = i * 2.399;
+    const radius = 0.16 + ((i * 37) % 100) / 300;
+    const lon = U.clamp(parent.lon + Math.cos(angle) * radius, 94.2, 121.9);
+    const lat = U.clamp(parent.lat + Math.sin(angle) * radius * 0.75, 29.2, 42.8);
+    C(id, name, '县', lon, lat, parent.region, parent.faction, {
+      pop: 4200 + ((i * 977) % 7600),
+      granary: 3600 + ((i * 311) % 6200),
+      gentry: 2 + (i % 3),
+      wall: 30 + ((i * 7) % 14),
+      support: 50 + ((i * 13) % 12),
+      morale: 52 + ((i * 7) % 10),
+      river: parent.river || null,
+      flood: parent.floodRisk || 0,
+      terrain: parent.terrain,
+      commandery: seatId,
+      province: parent.region,
+      note: `${name}为${parent.name}属县。治所易手，县中豪族往往随之观望。`,
+      tags: ['县治', '属县'],
+    });
+    COUNTY_ROADS.push({ id, seatId });
+  });
+
+  // 州郡归属：郡/州/都治所自成一部，其余城按同区域最近治所归郡。
+  const ADMIN_SEATS = CITIES.filter((c) => c.seat);
+  CITIES.forEach((c) => {
+    if (c.seat) {
+      c.commandery = c.id;
+      c.commanderyName = c.name;
+      c.province = c.region;
+      return;
+    }
+    if (!c.commandery) {
+      let best = null;
+      ADMIN_SEATS.forEach((s) => {
+        if (s.region !== c.region) return;
+        const d = Math.hypot(s.lon - c.lon, s.lat - c.lat);
+        if (!best || d < best.d) best = { seat: s, d };
+      });
+      c.commandery = best ? best.seat.id : c.region;
+      c.commanderyName = best ? best.seat.name : c.region;
+    }
+    if (!c.commanderyName) {
+      const seat = CITIES.find((x) => x.id === c.commandery);
+      c.commanderyName = seat ? seat.name : c.region;
+    }
+    c.province = c.province || c.region;
+  });
+
   // 城池索引与补全
   BW.CITY_BY_ID = {};
   BwIndex();
@@ -1601,6 +1696,8 @@
   R('guzang', 'bogyul', '沙漠道');
   R('zhangye', 'jiuquan', '驿道');
   R('jiuquan', 'dunhuang', '驿道');
+
+  COUNTY_ROADS.forEach(({ id, seatId }) => R(id, seatId, '驿道'));
 
   BW.ROAD_ADJ = {};
   BW.CITIES.forEach((c) => { BW.ROAD_ADJ[c.id] = []; });

@@ -52,6 +52,8 @@ index.html
 - 自立势力 `S.maxTerritories` 返回无限名额；出征多军编组由 `S.mergeArmiesForCampaign` 把选中的别部并入主力，战后再由玩家重新分兵。
 - 称王/称帝的国号写入 `player.dynastyName`、称号与 `factions.player.name`；`S.claimKingdom`/`S.claimEmpire` 接收并格式化国号。
 - 傀儡朝政保存在 `world.puppetEmperor`；`S.isWeiBloc` 定义北魏/地方盟军，`S.isAtWar` 在奉迎期间对玩家与魏系返回非交战；`S.issueEdict` 负责圣旨归顺与创建 `anti_puppet` 讨逆军。
+- 每座城有 `seat`、`commandery`、`commanderyName`、`province`；`S.triggerCommanderySurrender` 在占领治所后把同郡属县直接归入玩家，邻郡城按民心/声望概率选择降玩家或转投邻郡。
+- 属县由 `COUNTY_SEEDS` 在数据层生成，每个属县通过 `COUNTY_ROADS` 连回治所；旧存档由 `S.ensureCityAdministration` 补全行政归属。
 - 别部保存在 `st.detachments`，每支有自己的 units/general/location/status；`S.advanceDetachments` 随 `S.advanceDays` 推进，敌城抵达时调用 `S.resolveDetachmentAssault`。
 - 匪患保存在 `world.banditry[region]`，以 total/cleared 计数，清零后不再补充。
 - 世家分族关系保存在 `city.clanRelations`；`S.gentryGrainFactor` 混合分族与总体关系，月结粮税与城中粮产增长都乘此系数。

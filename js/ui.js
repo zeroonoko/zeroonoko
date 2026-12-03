@@ -875,6 +875,7 @@
           <div><span>世家影响</span><b>${city.gentryInfluence}</b></div>
         </div>
         <div class="city-extra">
+          <span>州郡：${esc(city.commanderyName || city.region)} · ${city.seat ? '治所' : '属县'}</span>
           <span>世家：${esc(city.gentryClans.join('、'))}</span>
           <span>世家亲疏：${city.gentryRelation >= 0 ? '+' : ''}${Math.round(city.gentryRelation)}</span>
           <span>粮税系数：×${S.gentryGrainFactor(city).toFixed(2)}</span>
@@ -2867,7 +2868,7 @@
           </div>
           <p class="settings-note">存档保存在本机，不上传。重开一局会删除当前存档。</p>
         </div>
-        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.20</div>`,
+        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.21</div>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-setting-apply="1">保存设置</button></div>',
       onMount: (layer) => {
         let mode = s.aiMode;
@@ -2966,7 +2967,7 @@
           <section><span class="help-num">九</span><h4>天机如何写下一幕</h4><p>本地天机会查看你最近做了什么、与谁结仇、粮仓还剩多少、主上是否起疑，再从数十种情势中择一展开。会记下你的选择，并在日后让它们回来找你。边镇巡夜、护粮、市集纠纷、逃卒等任务从第一天起就可能刷新；据城后才会加入城务、平叛与自立等阶段事件。洛阳或建康被非原主攻陷后，各地会抱团成立盟军，首要目标是逐出占据旧都的势力。</p></section>
           <section><span class="help-num">十</span><h4>平叛军务</h4><p>六镇举义后，若你已投效朝廷一方，右侧会出现“平叛”。请缨可得平叛别部、开拔银粮与平叛都督的官身；收复贼城会推进进度，限期五百四十日。州城与都城权重更高，断粮、水攻、劝降都算军功。</p></section>
           <section><span class="help-num">十一</span><h4>史线自动推进</h4><p>在标题页选择“循史入局”，或点右上角“史”按钮，可让时间自动往前走。时间、历史大事与每月军饷军粮会自动结算；遇到剧情、战事、守城和抉择时会停下等你。自动模式下仍可随时暂停。</p></section>
-          <section><span class="help-num">十二</span><h4>世家、匪患与王业</h4><p>每座城的世家不是铁板一块：各族亲疏不同，汇成粮税系数，直接影响每月粮税与粮产增长。礼聘会逐族缓和，括户则得罪高门。地区匪患有固定股数，剿尽不再再生。据城自立后所有自立选项关闭，收入城市不再有数量上限；据五城可称王，再据平城或州、都级城池可称帝，并可自定国号。占据洛阳后可奉傀儡皇帝，北魏旧臣暂不与你为敌；以圣旨收复城池，也会逼反一部分守将。</p></section>
+          <section><span class="help-num">十二</span><h4>世家、匪患与王业</h4><p>每座城的世家不是铁板一块：各族亲疏不同，汇成粮税系数，直接影响每月粮税与粮产增长。礼聘会逐族缓和，括户则得罪高门。地区匪患有固定股数，剿尽不再再生。据城自立后所有自立选项关闭，收入城市不再有数量上限；据五城可称王，再据平城或州、都级城池可称帝，并可自定国号。占据洛阳后可奉傀儡皇帝，北魏旧臣暂不与你为敌；以圣旨收复城池，也会逼反一部分守将。全国新增七十座属县：占领郡/州/都治所后，同郡属县必降，邻郡城池会按民心与声望选择降你或改投邻郡。</p></section>
           <section><span class="help-num">十三</span><h4>没有终点</h4><p>你可以辅佐一位雄主，也可以据城自立、问鼎中原。这里没有必须触发的结局。活到哪一步，哪一步就是你的史书。</p></section>
         </div>
         <div class="help-shortcuts">
