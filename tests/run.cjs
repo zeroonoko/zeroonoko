@@ -805,6 +805,26 @@ function rebelSetup(st) {
     assert.ok(st.resources.silver + st.resources.grain < 2400);
   });
 
+  await test('每支别部都有将领，主力主帅不会被调走', () => {
+    const st = newGame();
+    S.addUnit(st, { type: '步', size: 300, armor: 20 });
+    const mainGeneral = S.generateGeneral(st, { seed: 'main-commander' });
+    const subGeneral = S.generateGeneral(st, { seed: 'sub-commander' });
+    S.addGeneral(st, mainGeneral);
+    S.addGeneral(st, subGeneral);
+    S.assignGeneral(st, mainGeneral.id);
+    const split = S.splitArmy(st, 120, { generalId: mainGeneral.id });
+    assert.strictEqual(split.ok, true);
+    assert.strictEqual(st.army.generalId, mainGeneral.id, '主力主帅应保留');
+    const d = split.detachment;
+    assert.ok(d.commanderName, '别部应有代领或将领');
+    assert.strictEqual(S.assignDetachmentGeneral(st, d.id, mainGeneral.id).ok, false);
+    const assign = S.assignDetachmentGeneral(st, d.id, subGeneral.id);
+    assert.strictEqual(assign.ok, true);
+    assert.strictEqual(st.army.generalId, mainGeneral.id);
+    assert.strictEqual(d.generalId, subGeneral.id);
+  });
+
   await test('玩家战死后由主将接掌并继续游戏', () => {
     const st = newGame();
     const general = S.generateGeneral(st, { seed: 'successor-test' });

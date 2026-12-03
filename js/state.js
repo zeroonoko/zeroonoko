@@ -366,6 +366,7 @@
     S.ensureCityAdministration(st);
     st.generals = st.generals || [];
     st.detachments = st.detachments || [];
+    st.detachments.forEach((d) => S.detachmentCommander(st, d));
     st.army = st.army || {};
     st.army.generalId = st.army.generalId || null;
     if (st.army.siegeGear == null) st.army.siegeGear = 10;
@@ -623,6 +624,22 @@
     return (st.generals || []).find((g) => g.id === st.army.generalId) || null;
   };
 
+  S.detachmentCommander = function (st, d) {
+    if (!d) return null;
+    if (d.generalId) {
+      const g = (st.generals || []).find((x) => x.id === d.generalId);
+      if (g) {
+        d.commanderName = g.name;
+        return g;
+      }
+    }
+    if (!d.commanderName) {
+      const seed = `officer:${st.createdStamp || 'save'}:${d.id || d.name || 'det'}`;
+      d.commanderName = S.generateGeneral(st, { seed, title: '代领' }).name;
+    }
+    return { name: d.commanderName, title: d.commanderTitle || '代领', acting: true };
+  };
+
   S.successionCandidate = function (st) {
     const general = S.armyGeneral(st);
     if (!general) return null;
@@ -672,7 +689,11 @@
     if (!general) return { ok: false, reason: '军中无此将。' };
     if (st.army.generalId === generalId) return { ok: true };
     (st.detachments || []).forEach((d) => {
-      if (d.generalId === generalId) d.generalId = null;
+      if (d.generalId === generalId) {
+        d.generalId = null;
+        d.commanderName = null;
+        S.detachmentCommander(st, d);
+      }
     });
     st.army.generalId = generalId;
     general.assignedTo = 'main';
@@ -713,9 +734,13 @@
     });
     if (!moved.length) return { ok: false, reason: '未能分出部曲。' };
     let generalId = opts.generalId || null;
-    const general = generalId ? (st.generals || []).find((g) => g.id === generalId) : null;
+    let general = generalId ? (st.generals || []).find((g) => g.id === generalId) : null;
     if (generalId && !general) generalId = null;
-    if (generalId && st.army.generalId === generalId) st.army.generalId = null;
+    // 主力主帅始终保留；不能把同一名主将同时调去别部。
+    if (generalId && st.army.generalId === generalId) {
+      generalId = null;
+      general = null;
+    }
     if (generalId) {
       (st.detachments || []).forEach((d) => {
         if (d.generalId === generalId) d.generalId = null;
@@ -727,6 +752,11 @@
       name: opts.name || `${st.army.name || '部曲'}·别部`,
       units: moved,
       generalId,
+      commanderName: general ? general.name : S.generateGeneral(st, {
+        seed: `officer:${st.createdStamp || 'save'}:${Date.now()}`,
+        title: '代领',
+      }).name,
+      commanderTitle: general ? (general.title || '别部主将') : '代领',
       locationId: st.locationId,
       homeId: st.locationId,
       destinationId: null,
@@ -883,17 +913,27 @@
     if (!d) return { ok: false, reason: '找不到这支军队。' };
     if (!generalId) {
       d.generalId = null;
-      return { ok: true };
+      d.commanderName = null;
+      d.commanderTitle = '代领';
+      return { ok: true, commander: S.detachmentCommander(st, d) };
     }
     const general = (st.generals || []).find((g) => g.id === generalId);
     if (!general) return { ok: false, reason: '军中无此将。' };
-    if (st.army.generalId === generalId) st.army.generalId = null;
+    if (st.army.generalId === generalId) {
+      return { ok: false, reason: '此将已是主力主帅；请另选一将，或让别部由代领统带。' };
+    }
     (st.detachments || []).forEach((x) => {
-      if (x.id !== d.id && x.generalId === generalId) x.generalId = null;
+      if (x.id !== d.id && x.generalId === generalId) {
+        x.generalId = null;
+        x.commanderName = null;
+        x.commanderTitle = '代领';
+        S.detachmentCommander(st, x);
+      }
     });
     d.generalId = generalId;
+    d.commanderName = general.name;
     general.assignedTo = 'detachment';
-    return { ok: true, general };
+    return { ok: true, general, commander: general };
   };
 
   S.armyList = function (st) {

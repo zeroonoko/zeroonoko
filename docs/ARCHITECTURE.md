@@ -67,6 +67,7 @@ index.html
 - 档案存储使用主存档、自动备份键与 `S.slotKey(i)` 三个手动槽；`S.saveSlot`/`S.listSlots`/`S.loadSlot`/`S.deleteSlot` 管理槽位，`S.exportSave`/`S.importSave` 处理 Base64 文本或原始 JSON 的导入导出，导入仍走 `S.migrate` 迁移。
 - `S.factionDestroyed` 在势力最后一座城易手后把国灭事件写入 `world.factionFallQueue`，`S.checkUnification` 在玩家占尽全城时写入 `world.unified`；`UI.playWorldAnimations` 负责国灭与一统动画。`S.independentReliefCapacity` 以 `(银+粮)/2` 计算独立势力募兵上限，`S.spendReliefResources` 实际扣钱粮。
 - 玩家体质归零时，`UI.trySuccession` 取主力主将调用 `S.succeedWithGeneral`：继承势力、部曲与局面，移除该将并恢复体质；无主将才进入 `showGameOver`。
+- 每支别部通过 `d.generalId` 或 `d.commanderName` 拥有将领/代领；`S.detachmentCommander` 负责补齐代领，`S.assignDetachmentGeneral` 禁止把主力主帅同时调去别部，`S.splitArmy` 在拆兵时保留主力主帅。
 - `S.revealAllCities` 在初始化和迁移时揭示全图；`S.checkTimers` 按年月自动排入六镇、关陇、河北与尔朱荣大事件；尔朱荣军议链 `erzhu_council → erzhu_capital → erzhu_talent` 将军议选择写入 `world.erzhuChoices`，并影响势力战力、洛阳归属与三派分化。
 - 别部保存在 `st.detachments`，每支有自己的 units/general/location/status；`S.advanceDetachments` 随 `S.advanceDays` 推进，敌城抵达时调用 `S.resolveDetachmentAssault`。
 - 匪患保存在 `world.banditry[region]`，以 total/cleared 计数，清零后不再补充。
