@@ -319,6 +319,22 @@ function rebelSetup(st) {
     assert.ok(S.armorDefenseMultiplier(80) > S.armorDefenseMultiplier(20));
   });
 
+  await test('可以行军到非本势力邻城并就地攻城', () => {
+    const st = newGame();
+    S.addUnit(st, { type: '步', size: 120, cityId: st.locationId, armor: 20 });
+    const home = S.getCity(st, st.locationId);
+    const target = (BW.ROAD_ADJ[home.id] || []).map((e) => S.getCity(st, e.to))
+      .find((c) => c && c.id !== home.id);
+    assert.ok(target);
+    target.faction = 'liang';
+    st.knownCities.push(target.id);
+    const travel = S.travelTo(st, target.id);
+    assert.strictEqual(travel.ok, true, travel.reason);
+    assert.strictEqual(st.locationId, target.id);
+    const army = S.armyById(st, 'main');
+    assert.strictEqual(S.canArmyAttack(st, army, target).ok, true, S.canArmyAttack(st, army, target).reasons.join('；'));
+  });
+
   await test('打开出击面板会揭示并允许进攻南梁边境', () => {
     const st = newGame();
     S.addUnit(st, { type: '步', size: 120, cityId: st.locationId, armor: 20 });
@@ -339,11 +355,17 @@ function rebelSetup(st) {
       .find((c) => c && S.factionControlsCity(st, c.id));
     assert.ok(near, '出生地应有本势力控制的邻城');
     assert.strictEqual(S.canTravelToNearTerritory(st, near.id).ok, true);
-    const far = S.getCity(st, 'changan');
-    if (far && far.id !== home.id) {
-      far.faction = 'liang';
-      st.knownCities.push(far.id);
-      assert.strictEqual(S.canTravelToNearTerritory(st, far.id).ok, false);
+    const foreignNear = (BW.ROAD_ADJ[home.id] || []).map((e) => S.getCity(st, e.to))
+      .find((c) => c && c.id !== home.id);
+    if (foreignNear) {
+      foreignNear.faction = 'liang';
+      st.knownCities.push(foreignNear.id);
+      assert.strictEqual(S.canTravelToNearTerritory(st, foreignNear.id).ok, true, '邻近的非本势力城池可以行军抵达');
+    }
+    const deep = st.cities.find((c) => !S.factionControlsCity(st, c.id) && !S.isNearFactionTerritory(st, c.id));
+    if (deep) {
+      st.knownCities.push(deep.id);
+      assert.strictEqual(S.canTravelToNearTerritory(st, deep.id).ok, false);
     }
   });
 

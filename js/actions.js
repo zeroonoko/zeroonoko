@@ -458,8 +458,7 @@
       .filter((id) => id !== st.locationId)
       .map((id) => {
         const city = S.getCity(st, id);
-        if (!city || !S.factionControlsCity(st, id)) return null;
-        if (!S.isNearFactionTerritory(st, id)) return null;
+        if (!city || !S.isNearFactionTerritory(st, id)) return null;
         const path = S.findPath(st, st.locationId, id);
         if (!path || !S.pathWithinFactionReach(st, path.path)) return null;
         const cost = S.travelCost(st, path);
