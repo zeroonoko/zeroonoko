@@ -2025,6 +2025,7 @@
     U.bus.emit('cityChanged', { st, city, oldFaction: old });
     S.checkCapitalFall(st, city, old, factionId);
     if (old === 'erzhu') S.checkErzhuCollapse(st, city.id);
+    S.checkFactionSeatFall(st, city, old, factionId);
     S.factionDestroyed(st, old, city);
     S.checkUnification(st);
     return true;
@@ -2041,6 +2042,197 @@
         S.revealCities(st, [city.id], { silent: true });
       }
     }
+  };
+
+  S.ensureFactionWarlords = function (st, factionId) {
+    const faction = S.faction(st, factionId);
+    if (!faction || !faction.active || factionId === 'player') return [];
+    const cities = S.factionCities(st, factionId);
+    if (!cities.length) return [];
+    if (!Array.isArray(faction.warlords) || !faction.warlords.length) {
+      const count = U.clamp(1 + Math.floor(cities.length / 4), 1, 3);
+      const used = new Set();
+      faction.warlords = [];
+      for (let i = 0; i < count; i++) {
+        const sample = cities[Math.floor((i * cities.length) / count)] || cities[0];
+        const commander = S.cityCommander(st, sample);
+        let name = commander?.name || `部帅${i + 1}`;
+        if (used.has(name)) name = `${name}${i + 1}`;
+        used.add(name);
+        faction.warlords.push({
+          id: `warlord_${factionId}_${i + 1}`,
+          name,
+          title: count > 1 ? '小军阀' : '部帅',
+          factionId,
+          color: faction.color,
+          cities: [],
+        });
+      }
+    }
+    const valid = new Set(faction.warlords.map((w) => w.id));
+    cities.forEach((city, i) => {
+      S.cityCommander(st, city);
+      if (!city.warlordId || !valid.has(city.warlordId)) {
+        const w = faction.warlords[i % faction.warlords.length];
+        city.warlordId = w.id;
+      }
+    });
+    faction.warlords.forEach((w) => {
+      w.cities = cities.filter((c) => c.warlordId === w.id).map((c) => c.id);
+    });
+    return faction.warlords;
+  };
+
+  S.factionWarlords = function (st, factionId) {
+    const faction = S.faction(st, factionId);
+    if (!faction) return [];
+    if (factionId === 'player') {
+      return S.territories(st).map((city) => {
+        const commander = S.cityCommander(st, city);
+        return {
+          id: `city_${city.id}`,
+          name: commander?.name || city.name,
+          title: '城守',
+          factionId: 'player',
+          cities: [city.id],
+          cityCount: 1,
+        };
+      }).sort((a, b) => a.name.localeCompare(b.name));
+    }
+    const list = S.ensureFactionWarlords(st, factionId);
+    return list.map((w) => ({
+      ...w,
+      cityCount: (w.cities || []).length,
+      power: Math.round(U.sum((w.cities || []).map((id) => S.getCity(st, id)).filter(Boolean),
+        (c) => c.garrison + c.wall * 4 + c.population * 0.01)),
+    })).sort((a, b) => b.cityCount - a.cityCount || b.power - a.power);
+  };
+
+  S.allFactionWarlords = function (st) {
+    const rows = [];
+    (st.world.activeFactions || []).forEach((id) => {
+      const f = S.faction(st, id);
+      if (!f || !f.active) return;
+      S.factionWarlords(st, id).forEach((w) => rows.push({ ...w, factionName: f.name }));
+    });
+    return rows.sort((a, b) => b.cityCount - a.cityCount || b.power - a.power);
+  };
+
+  S.cityWarlord = function (st, city) {
+    if (!city || city.faction === 'player') return null;
+    const warlords = S.factionWarlords(st, city.faction);
+    return warlords.find((w) => (w.cities || []).includes(city.id)) || null;
+  };
+
+  S.canAssignCityGovernor = function (st, city) {
+    if (!st || !city) return { ok: false, reason: '没有这座城。' };
+    if (!S.isIndependentFaction(st)) return { ok: false, reason: '只有自立势力可以自行任命城守。' };
+    if (!S.factionControlsCity(st, city.id)) return { ok: false, reason: '这不是你的城池。' };
+    if (city.siege) return { ok: false, reason: '围城中不能换将。' };
+    if (!(st.generals || []).length) return { ok: false, reason: '麾下还没有可用的将领。' };
+    return { ok: true };
+  };
+
+  S.assignCityGovernor = function (st, cityId, generalId) {
+    const city = S.getCity(st, cityId);
+    const check = S.canAssignCityGovernor(st, city);
+    if (!check.ok) return check;
+    if (!generalId) {
+      city.generalGovernorId = null;
+      city.commanderName = st.player.name;
+      city.commanderTitle = '亲镇';
+      return { ok: true, general: null };
+    }
+    const general = (st.generals || []).find((g) => g.id === generalId);
+    if (!general) return { ok: false, reason: '军中无此将。' };
+    st.cities.forEach((c) => {
+      if (c.generalGovernorId === generalId) c.generalGovernorId = null;
+    });
+    city.generalGovernorId = generalId;
+    city.commanderName = general.name;
+    city.commanderTitle = '城守';
+    general.assignedCity = city.id;
+    return { ok: true, general };
+  };
+
+  S.isFactionSeat = function (st, city, factionId) {
+    const faction = S.faction(st, factionId);
+    if (!faction || !city) return false;
+    if (faction.capital === city.id) return true;
+    return !faction.capital && city.seat;
+  };
+
+  S.splitFactionWarlords = function (st, oldFactionId, capturedCity) {
+    const old = S.faction(st, oldFactionId);
+    if (!old || oldFactionId === 'player') return [];
+    if (oldFactionId === 'erzhu' && st.world.erzhuSplit) return [];
+    const remaining = st.cities.filter((c) => c.faction === oldFactionId && c.governor !== 'player');
+    const warlords = S.ensureFactionWarlords(st, oldFactionId);
+    const created = [];
+    (warlords || []).forEach((w, idx) => {
+      const cities = st.cities.filter((c) => c.faction === oldFactionId
+        && c.warlordId === w.id && c.governor !== 'player');
+      if (!cities.length) return;
+      const id = `warlord_${oldFactionId}_${idx + 1}`;
+      if (st.factions[id] && st.factions[id].active) return;
+      const f = {
+        id,
+        name: `${w.name}部`,
+        short: w.name.slice(0, 2),
+        seal: w.name.slice(0, 1),
+        color: old.color || '#8a6a45',
+        deep: old.deep || '#4d3a27',
+        capital: cities[0].id,
+        ruler: w.name,
+        liege: w.name,
+        court: `${w.name}军府`,
+        desc: `${old.name}治所失守后，${w.name}收拢旧部，据城自立。`,
+        starter: '旧部',
+        culture: old.culture || 'wei',
+        rebel: !!old.rebel,
+        active: true,
+        hidden: false,
+        warlords: [],
+        join: { rank: 2, troops: 260, silver: 20, grain: 15, unitType: '步', title: '军府都尉', minFame: 8 },
+      };
+      st.factions[id] = f;
+      st.world.activeFactions.push(id);
+      cities.forEach((city) => {
+        city.faction = id;
+        city.governor = null;
+        city.warlordId = null;
+        S.resetCityCommander(city);
+      });
+      S.declareWar(st, id, capturedCity?.faction || 'player', `${f.name}收拢${old.name}旧部，据${cities[0].name}自立。`);
+      created.push(f);
+    });
+    if (!created.length && !remaining.length) return [];
+    old.leaderDeadDay = S.dayIndex(st);
+    old.active = false;
+    st.world.activeFactions = (st.world.activeFactions || []).filter((id) => id !== oldFactionId);
+    if (capturedCity) S.factionDestroyed(st, oldFactionId, capturedCity);
+    S.addWorldLog(st, `【军阀】${old.name}治所失守，主帅战死，旧部裂为${created.map((f) => f.name).join('、') || '残部'}。`);
+    S.addChronicle(st, `${old.name}主帅战死，麾下军阀自立。`, 'major');
+    return created;
+  };
+
+  S.checkFactionSeatFall = function (st, city, oldFactionId, newFactionId) {
+    if (!city || !oldFactionId || oldFactionId === newFactionId || oldFactionId === 'player') return null;
+    const old = S.faction(st, oldFactionId);
+    if (!old || !old.active || old.seatFallenDay != null) return null;
+    if (!S.isFactionSeat(st, city, oldFactionId)) return null;
+    old.seatFallenDay = S.dayIndex(st);
+    const commander = S.cityCommander(st, city);
+    const escaped = U.chance(U.clamp(8 + (commander?.loyalty || 50) * 0.32, 8, 46));
+    if (escaped) {
+      old.capitalEscapedDay = S.dayIndex(st);
+      S.addWorldLog(st, `【突围】${old.name}主帅在${city.name}城破前率亲军突围，旧部未散。`);
+      return { escaped: true };
+    }
+    old.leaderDeadDay = S.dayIndex(st);
+    S.addWorldLog(st, `【主帅战死】${old.name}治所${city.name}失守，主帅${old.ruler || old.liege || ''}未能突围。`);
+    S.splitFactionWarlords(st, oldFactionId, city);
+    return { escaped: false };
   };
 
   S.ensureNorthernFactions = function (st) {
@@ -3610,7 +3802,7 @@
   /* 平叛军务                                                           */
   /* ------------------------------------------------------------------ */
   S.isRebelFaction = function (st, factionId) {
-    const meta = BW.FACTIONS[factionId];
+    const meta = BW.FACTIONS[factionId] || st.factions?.[factionId];
     return !!(meta && meta.rebel);
   };
 
@@ -3979,6 +4171,7 @@
     S.addChronicle(st, `${city.name}易帜。`, 'map');
     S.checkCapitalFall(st, city, oldFaction, newFaction);
     if (oldFaction === 'erzhu') S.checkErzhuCollapse(st, city.id);
+    S.checkFactionSeatFall(st, city, oldFaction, newFaction);
     S.factionDestroyed(st, oldFaction, city);
     S.checkUnification(st);
     const commanderyCascade = newFaction === 'player' && st.player.faction === 'player' && city.seat
@@ -4022,6 +4215,19 @@
   S.cityCommander = function (st, city) {
     if (!city) return null;
     if (city.faction === 'player' || city.governor === 'player') {
+      const manager = city.generalGovernorId
+        ? (st.generals || []).find((g) => g.id === city.generalGovernorId)
+        : null;
+      if (manager) {
+        return {
+          name: manager.name,
+          title: '城守',
+          suspicion: 0,
+          loyalty: manager.loyalty || 70,
+          player: true,
+          general: manager,
+        };
+      }
       return { name: st.player?.name || '守将', suspicion: 0, loyalty: 100, player: true };
     }
     if (!city.commanderName) {
@@ -4041,6 +4247,7 @@
       name: city.commanderName,
       suspicion: Math.round(city.commanderSuspicion),
       loyalty: Math.round(city.commanderLoyalty),
+      warlordId: city.warlordId || null,
     };
   };
 

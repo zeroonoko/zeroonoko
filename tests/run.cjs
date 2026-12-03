@@ -896,6 +896,55 @@ function rebelSetup(st) {
     assert.strictEqual(st.player.faction, 'northern_zhou');
   });
 
+  await test('每座城有军阀与守将，治所失守后小军阀自立', () => {
+    const st = newGame();
+    st.factions.test_league = {
+      id: 'test_league', name: '测试军', short: '测', seal: '测', color: '#876543',
+      deep: '#4b3928', capital: 'woye', ruler: '测试帅', liege: '测试帅',
+      court: '测试军府', active: true, hidden: false, culture: 'wei',
+      join: { rank: 1, troops: 100, silver: 10, grain: 10, title: '队主', minFame: 0 },
+    };
+    ['woye', 'fuming', 'rouxuan'].forEach((id) => {
+      const c = S.getCity(st, id);
+      c.faction = 'test_league';
+      c.governor = null;
+    });
+    const warlords = S.factionWarlords(st, 'test_league');
+    assert.ok(warlords.length >= 1);
+    ['woye', 'fuming', 'rouxuan'].forEach((id) => {
+      const c = S.getCity(st, id);
+      assert.ok(c.warlordId);
+      assert.ok(S.cityCommander(st, c)?.name);
+    });
+    const oldChance = BW.Utils.chance;
+    BW.Utils.chance = () => false;
+    try {
+      S.checkFactionSeatFall(st, S.getCity(st, 'woye'), 'test_league', 'player');
+    } finally {
+      BW.Utils.chance = oldChance;
+    }
+    assert.strictEqual(st.factions.test_league.active, false);
+    assert.ok(st.world.activeFactions.some((id) => id.startsWith('warlord_test_league_')));
+  });
+
+  await test('自立后可以任命将领管理城市', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    st.court.liege = null;
+    const city = S.getCity(st, st.locationId);
+    city.faction = 'player';
+    city.governor = 'player';
+    const general = S.generateGeneral(st, { seed: 'city-governor-test' });
+    S.addGeneral(st, general);
+    assert.strictEqual(S.canAssignCityGovernor(st, city).ok, true);
+    const r = S.assignCityGovernor(st, city.id, general.id);
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(city.generalGovernorId, general.id);
+    assert.strictEqual(S.cityCommander(st, city).name, general.name);
+    assert.strictEqual(S.assignCityGovernor(st, city.id, null).ok, true);
+    assert.strictEqual(city.generalGovernorId, null);
+  });
+
   await test('手动档案槽与导出导入档案可读取', () => {
     const st = newGame();
     st.player.name = '档案测试';

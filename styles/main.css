@@ -5205,3 +5205,19 @@ body.reduce-motion *::after {
 @media (prefers-reduced-motion: reduce) {
   .world-anim-ink, .world-anim-body { animation: none; }
 }
+
+/* 城守、军阀名录 */
+.city-officer {
+  display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px;
+  border-top: 1px solid rgba(183,155,101,.18); flex-wrap: wrap;
+}
+.city-officer > div { flex: 1; min-width: 100px; }
+.city-officer span { display: block; color: #8d8068; font-size: 8px; letter-spacing: .08em; }
+.city-officer b { display: block; margin-top: 2px; color: #d4bd8b; font-family: var(--serif); font-size: 13px; font-weight: 500; }
+.city-officer small { display: block; margin-top: 2px; color: #7e735f; font-size: 8px; }
+.warlord-list { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.warlord-list > span { color: #8d8068; font-size: 8px; letter-spacing: .12em; }
+.warlord-row { display: flex; align-items: center; gap: 7px; padding: 6px 8px; border: 1px solid rgba(183,155,101,.14); background: rgba(17,22,16,.42); }
+.warlord-row i { width: 3px; height: 18px; display: block; }
+.warlord-row b { color: #c8b78f; font-family: var(--serif); font-size: 12px; font-weight: 500; }
+.warlord-row span { margin-left: auto; color: #86785f; font-size: 8px; }

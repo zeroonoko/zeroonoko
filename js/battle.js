@@ -1778,12 +1778,18 @@
     s.busy = false; s.assaulting = false;
     if (!result) { renderSiege(s); return; }
     if (result.victory) {
+      s.city.garrison = 0;
       s.captureText = '城门被撞开，守军溃散。你踏着门槛上的血走进城中，府库与仓廪就在眼前。';
       openCapturePanel(s, Math.round(result.captives * 1.2));
     } else {
-      s.city.garrison = Math.max(80, s.city.garrison - Math.round(result.enemyLoss * 0.7));
+      s.city.garrison = Math.max(0, s.city.garrison - Math.round(result.enemyLoss * 0.7));
       s.city.morale = U.clamp(s.city.morale + 6, 0, 100);
       s.city.wall = U.clamp(s.city.wall - 2, 0, 100);
+      if (s.city.garrison <= 0) {
+        addSiegeLog(s, '守军死伤殆尽，城头再无人举旗。你军踏着尸首攻入城中。', 'victory');
+        openCapturePanel(s, Math.round(result.captives * 0.8));
+        return;
+      }
       addSiegeLog(s, '攻城失利，我军退回营垒。城头守军欢呼，士气反而一振。', 'danger');
       renderSiege(s);
     }
