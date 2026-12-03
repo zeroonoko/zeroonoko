@@ -1704,6 +1704,187 @@
         onResolve: (state) => triggerErzhuWorld(state),
       });
     },
+    erzhu_council: function (st) {
+      if (!S.playerServes(st, 'erzhu')) return null;
+      return D.makeEvent(st, {
+        key: 'major_erzhu_council',
+        title: '河阴之问',
+        scene: '晋阳 · 霸府军议',
+        speaker: { name: '尔朱荣', title: '太原王 · 契胡部帅', seal: '尔' },
+        body: [
+          `尔朱荣把一叠名刺掷在案上，都是洛阳朝士近日递来的。他盯着你，语气像在问一件很平常的事：“这些人今日附我，明日未必不附别人。河阴一坑，够不够埋？”`,
+          `帐外契胡铁骑甲叶轻响。高欢立在左首，贺拔岳在右首，谁都没有先说话。你知道这一句话会写进此后很多年的史书。`,
+        ],
+        choices: [
+          C('尽诛朝士，以契胡之威定洛阳', '尔朱荣势力更盛 · 天下震恐', {
+            fame: 1,
+            flag: { erzhu_heyin: 'massacre' },
+          }, '尔朱荣大笑，命人把名刺尽数投入火盆。河阴的水很快红了。', {
+            apply: (state) => {
+              state.world.erzhuChoices.heyin = 'massacre';
+              state.world.erzhuTerror = true;
+              state.world.tension = U.clamp(state.world.tension + 12, 0, 100);
+              const f = S.faction(state, 'erzhu');
+              if (f) f.powerMult = (f.powerMult || 1) + 0.12;
+              S.addWorldLog(state, '【河阴】尔朱荣尽诛朝士，洛阳震恐，天下侧目。');
+              return '河阴的血让洛阳再无人敢直视晋阳。';
+            },
+          }),
+          C('只诛首恶，余者留用', '兼顾威慑与人心', {
+            fame: 2,
+            flag: { erzhu_heyin: 'limited' },
+          }, '尔朱荣沉吟片刻，只点了几个名字。刀落下时，更多人低下了头，却没有被逼到绝路。', {
+            apply: (state) => {
+              state.world.erzhuChoices.heyin = 'limited';
+              state.world.tension = U.clamp(state.world.tension + 4, 0, 100);
+              const f = S.faction(state, 'erzhu');
+              if (f) f.powerMult = (f.powerMult || 1) + 0.04;
+              S.addWorldLog(state, '【河阴】尔朱荣只诛首恶，洛阳朝士暂得喘息。');
+              return '洛阳的朝堂保住了半口气，也记住了你的名字。';
+            },
+          }),
+          C('保全朝士，收洛阳人心', '声望与正统更稳 · 尔朱荣不悦', {
+            fame: 4,
+            flag: { erzhu_heyin: 'restraint' },
+          }, '尔朱荣看了你很久，最终把名刺推回案边：“你比我想得更像汉人。”', {
+            apply: (state) => {
+              state.world.erzhuChoices.heyin = 'restraint';
+              state.world.tension = U.clamp(state.world.tension - 3, 0, 100);
+              const f = S.faction(state, 'erzhu');
+              if (f) f.powerMult = Math.max(1, (f.powerMult || 1) - 0.05);
+              S.addWorldLog(state, '【河阴】尔朱荣未开杀戒，洛阳人心稍安。');
+              return '你保下了很多人，也给自己留下了一条更难走的路。';
+            },
+          }),
+        ],
+        tags: ['大事件', '尔朱', '河阴'],
+        onResolve: (state) => {
+          state.world.pendingMajor = 'erzhu_capital';
+          return '晋阳的军议还没有结束。';
+        },
+      });
+    },
+    erzhu_capital: function (st) {
+      if (!S.playerServes(st, 'erzhu')) return null;
+      return D.makeEvent(st, {
+        key: 'major_erzhu_capital',
+        title: '洛阳还是晋阳',
+        scene: '晋阳 · 舆图前',
+        speaker: { name: '尔朱荣', title: '太原王', seal: '尔' },
+        body: [
+          `“洛阳四战之地，朝士首鼠两端；晋阳是我契胡根本。”尔朱荣的手在地图上停住，“依你看，是把天子迁到晋阳，还是留在洛阳？”`,
+          `高欢说洛阳可取天下，贺拔岳说晋阳不可轻弃。你看见尔朱荣的指节压在地图上的洛阳二字上。`,
+        ],
+        choices: [
+          C('奉天子入洛阳，挟朝廷以令天下', '尔朱氏入洛 · 天下震动', {
+            fame: 2,
+            flag: { erzhu_capital: 'luoyang' },
+          }, '尔朱荣最终把军旗指向洛阳。洛阳城门开启时，朝臣跪了一地。', {
+            apply: (state) => {
+              state.world.erzhuChoices.capital = 'luoyang';
+              const c = S.getCity(state, 'luoyang');
+              if (c && c.faction !== 'player' && c.governor !== 'player') {
+                c.faction = 'erzhu';
+                c.governor = null;
+                S.activateFaction(state, 'erzhu');
+                S.addWorldLog(state, '【入洛】尔朱荣奉天子入洛阳，朝廷落入晋阳霸府之手。');
+              }
+              state.world.tension = U.clamp(state.world.tension + 8, 0, 100);
+              return '洛阳到手，天下正统的名分也落到了尔朱氏手中。';
+            },
+          }),
+          C('还师晋阳，先定河北与六镇', '稳守根本 · 积蓄兵力', {
+            merit: 2,
+            flag: { erzhu_capital: 'jinyang' },
+          }, '尔朱荣没有入洛。他把主力留在晋阳，先派兵北上收拾六镇降户。', {
+            apply: (state) => {
+              state.world.erzhuChoices.capital = 'jinyang';
+              const f = S.faction(state, 'erzhu');
+              if (f) f.powerMult = (f.powerMult || 1) + 0.06;
+              return '晋阳的根基更稳了，但洛阳的朝廷仍在别人手里。';
+            },
+          }),
+          C('自摄国政，不急着入洛', '权臣之路 · 猜疑渐重', {
+            merit: 3,
+            suspicion: 5,
+            flag: { erzhu_capital: 'regency' },
+          }, '你替尔朱荣拟了一道旨意：天子留洛阳，军国大事先咨晋阳。', {
+            apply: (state) => {
+              state.world.erzhuChoices.capital = 'regency';
+              state.world.tension = U.clamp(state.world.tension + 5, 0, 100);
+              const f = S.faction(state, 'erzhu');
+              if (f) f.powerMult = (f.powerMult || 1) + 0.08;
+              S.addWorldLog(state, '【霸府】尔朱荣自摄国政，洛阳朝廷形同虚设。');
+              return '你没有让尔朱荣坐上龙椅，却让他握住了玉玺。';
+            },
+          }),
+        ],
+        tags: ['大事件', '尔朱', '洛阳'],
+        onResolve: (state) => {
+          state.world.pendingMajor = 'erzhu_talent';
+          return '晋阳的军议仍未散去。';
+        },
+      });
+    },
+    erzhu_talent: function (st) {
+      if (!S.playerServes(st, 'erzhu')) return null;
+      return D.makeEvent(st, {
+        key: 'major_erzhu_talent',
+        title: '六镇降将',
+        scene: '晋阳 · 契胡大营',
+        speaker: { name: '尔朱荣', title: '太原王', seal: '尔' },
+        body: [
+          `高欢、贺拔岳、侯景这些六镇降将，如今都在你军帐之外。尔朱荣问：“这些人能打，也能反。你说，该怎么用？”`,
+          `你听见帐外有人低声争辩。六镇的旧怨、契胡的兵权、洛阳的朝局，都压在这一句话上。`,
+        ],
+        choices: [
+          C('重用六镇降将，各领本部', '尔朱军更强 · 旧部各自成势', {
+            fame: 2,
+            flag: { erzhu_talent: 'trust' },
+          }, '尔朱荣把兵符一一分下去。高欢与贺拔岳叩首时，谁也没有看见彼此的眼色。', {
+            apply: (state) => {
+              state.world.erzhuChoices.talent = 'trust';
+              const f = S.faction(state, 'erzhu');
+              if (f) f.powerMult = (f.powerMult || 1) + 0.1;
+              S.addWorldLog(state, '【六镇】尔朱荣重用高欢、贺拔岳等六镇降将，契胡军中多了数面旧旗。');
+              return '尔朱氏的兵更盛了，六镇旧部也开始各怀心思。';
+            },
+          }),
+          C('分置诸将，互相牵制', '兵权分散 · 尔朱氏更稳', {
+            merit: 2,
+            flag: { erzhu_talent: 'divide' },
+          }, '你把高欢、贺拔岳分到不同方向，彼此不相统属。尔朱荣点头：“这才像契胡的规矩。”', {
+            apply: (state) => {
+              state.world.erzhuChoices.talent = 'divide';
+              const f = S.faction(state, 'erzhu');
+              if (f) f.powerMult = (f.powerMult || 1) + 0.05;
+              return '诸将彼此牵制，晋阳的兵权仍握在尔朱氏手里。';
+            },
+          }),
+          C('尽收兵权，诛其渠帅', '尔朱氏更集权 · 六镇离心', {
+            merit: 3,
+            fame: -2,
+            flag: { erzhu_talent: 'purge' },
+          }, '尔朱荣最终下令收兵权。营中当夜少了几个熟悉的名字。', {
+            apply: (state) => {
+              state.world.erzhuChoices.talent = 'purge';
+              state.world.tension = U.clamp(state.world.tension + 10, 0, 100);
+              const f = S.faction(state, 'erzhu');
+              if (f) f.powerMult = (f.powerMult || 1) + 0.12;
+              S.addWorldLog(state, '【六镇】尔朱荣收六镇降将兵权，旧部离心，晋阳内外皆惧。');
+              return '兵权收回来了，六镇的心也散了。';
+            },
+          }),
+        ],
+        tags: ['大事件', '尔朱', '六镇'],
+        onResolve: (state) => {
+          state.world.erzhuCouncilDone = true;
+          S.addChronicle(state, '尔朱荣河阴定策，晋阳霸府之局成形。', 'major');
+          U.bus.emit('major', { st: state, key: 'erzhu_council' });
+          return '从这一天起，北方的天时不再只是尔朱荣一个人的事。';
+        },
+      });
+    },
   };
 
   function triggerRebellionWorld(st) {

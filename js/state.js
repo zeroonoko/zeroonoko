@@ -261,6 +261,8 @@
         hebeiTriggered: false,
         guanlongTriggered: false,
         erzhuTriggered: false,
+        erzhuCouncilDone: false,
+        erzhuChoices: {},
         liuzhenActive: false,
         hebeiActive: false,
         guanlongActive: false,
@@ -382,6 +384,7 @@
       }
     });
     st.court = st.court || { liege: null, favor: 0, suspicion: 0, merit: 0 };
+    S.revealAllCities(st);
     if (!st.court.liegeFaction && st.court.liege) st.court.liegeFaction = st.player.faction;
     if (st.story?.flags?.joined_liuzhen && st.player.faction !== 'liuzhen') {
       st.player.faction = 'liuzhen';
@@ -1947,6 +1950,20 @@
       }
       S.activateFaction(st, g.id);
     });
+    const choices = st.world.erzhuChoices || {};
+    const wuchuanFaction = S.faction(st, 'wuchuan_clique');
+    const huaishuoFaction = S.faction(st, 'huaishuo_clique');
+    if (choices.talent === 'trust') {
+      if (wuchuanFaction) wuchuanFaction.powerMult = 1.2;
+      if (huaishuoFaction) huaishuoFaction.powerMult = 1.2;
+    } else if (choices.talent === 'purge') {
+      if (wuchuanFaction) wuchuanFaction.powerMult = 0.75;
+      if (huaishuoFaction) huaishuoFaction.powerMult = 0.75;
+      S.declareWar(st, 'erzhu', 'wuchuan_clique', '尔朱氏收六镇兵权，武川旧部举兵相抗。');
+      S.declareWar(st, 'erzhu', 'huaishuo_clique', '尔朱氏收六镇兵权，怀朔旧部举兵相抗。');
+    }
+    if (choices.heyin === 'massacre') st.world.tension = U.clamp(st.world.tension + 10, 0, 100);
+    if (choices.heyin === 'restraint') st.world.tension = U.clamp(st.world.tension - 5, 0, 100);
     const splitNames = groups.map((g) => S.faction(st, g.id)?.name || g.id).join('、');
     S.addWorldLog(st, `【分化】尔朱荣既死，契胡旧部裂为${splitNames}。`);
     S.addChronicle(st, `尔朱荣败亡，部众分化为${splitNames}。`, 'major');
@@ -1961,6 +1978,14 @@
     if (lostCityId !== 'jinyang' && remaining.length > 0) return null;
     return S.splitErzhuSuccessors(st);
   };
+  S.revealAllCities = function (st) {
+    if (!st || !st.cities) return [];
+    const all = st.cities.map((c) => c.id);
+    const before = new Set(st.knownCities || []);
+    st.knownCities = U.uniq([...(st.knownCities || []), ...all]);
+    return all.filter((id) => !before.has(id));
+  };
+
   S.revealCities = function (st, ids, opts = {}) {
     const newly = [];
     (ids || []).forEach((id) => {
@@ -2450,18 +2475,18 @@
     const d = st.date;
     const w = st.world;
     const dateNum = d.year * 100 + d.month;
-    const historyLine = !!st.ui?.historyLine;
+    // 历史线按真实年月推进，不要求玩家开启自动史线或刷高声望。
     if (!w.rebellionTriggered && !w.pendingMajor && dateNum >= 52404) {
       w.pendingMajor = 'six_garrisons';
       S.addWorldLog(st, '【风声】沃野镇军粮断绝，镇民聚于军府之外，边帅闭门不出。');
     }
-    if (w.rebellionTriggered && !w.hebeiTriggered && !w.pendingMajor && dateNum >= 52603 && (historyLine || w.tension >= 48)) {
-      w.pendingMajor = 'hebei_rebellion';
-    }
-    if (w.rebellionTriggered && !w.guanlongTriggered && !w.pendingMajor && dateNum >= 52502 && (historyLine || w.tension >= 50)) {
+    if (w.rebellionTriggered && !w.guanlongTriggered && !w.pendingMajor && dateNum >= 52502) {
       w.pendingMajor = 'guanlong_rebellion';
     }
-    if (w.rebellionTriggered && !w.erzhuTriggered && !w.pendingMajor && dateNum >= 52802 && (historyLine || st.player.fame >= 30)) {
+    if (w.rebellionTriggered && !w.hebeiTriggered && !w.pendingMajor && dateNum >= 52603) {
+      w.pendingMajor = 'hebei_rebellion';
+    }
+    if (w.rebellionTriggered && !w.erzhuTriggered && !w.pendingMajor && dateNum >= 52802) {
       w.pendingMajor = 'erzhu_rise';
     }
     if (w.tension >= 70 && !w.rebellionTriggered && !w.pendingMajor) {
@@ -2469,6 +2494,11 @@
     }
     if (w.tension >= 82 && w.rebellionTriggered && !w.pendingMajor && !w.hebeiTriggered) {
       w.pendingMajor = 'hebei_rebellion';
+    }
+    // 只有真正投到尔朱荣麾下的玩家，才会被召入晋阳军议。
+    if (w.erzhuTriggered && !w.erzhuCouncilDone && !w.pendingMajor
+      && S.playerServes(st, 'erzhu') && dateNum >= 52803) {
+      w.pendingMajor = 'erzhu_council';
     }
   };
 
@@ -2963,6 +2993,11 @@
 
   S.isWeiCourt = function (st) {
     return !!(st && st.court?.liegeFaction === 'wei' && !S.isRebelAligned(st));
+  };
+
+  S.playerServes = function (st, factionId) {
+    if (!st || !factionId) return false;
+    return st.player?.faction === factionId || st.court?.liegeFaction === factionId;
   };
 
   S.rebelFactions = function (st) {
@@ -3480,6 +3515,8 @@
     st.player.joinedOnce = !!(st.player.joinedOnce || st.court.liege);
     st.court.appointment = st.court.appointment || '';
     st.world.suppression = st.world.suppression || null;
+    st.world.erzhuCouncilDone = !!st.world.erzhuCouncilDone;
+    st.world.erzhuChoices = st.world.erzhuChoices || {};
     // 修复旧存档里“投了六镇却仍是魏臣”的对齐错误。
     if (st.story.flags.joined_liuzhen && st.player.faction !== 'liuzhen') {
       st.player.faction = 'liuzhen';
