@@ -1021,8 +1021,30 @@
       if (BW.UI) BW.UI.toast('这是你自己的城池。', 'warn');
       return;
     }
+    const requestedArmy = opts.armyId ? S.armyById(st, opts.armyId) : null;
+    const isDetachment = requestedArmy && requestedArmy.kind === 'detachment';
+    let armyBackup = null;
+    if (isDetachment) {
+      const det = requestedArmy.detachment;
+      if (!det || !(det.units || []).length || det.status === '行军') {
+        if (BW.UI) BW.UI.toast('这支军队无法出征。', 'warn');
+        return;
+      }
+      armyBackup = {
+        units: st.army.units,
+        generalId: st.army.generalId,
+        locationId: st.locationId,
+      };
+      st.army.units = det.units;
+      st.army.generalId = det.generalId || null;
+    }
     const totalAvailable = S.totalTroops(st);
     if (totalAvailable <= 0) {
+      if (armyBackup) {
+        st.army.units = armyBackup.units;
+        st.army.generalId = armyBackup.generalId;
+        st.locationId = armyBackup.locationId;
+      }
       if (BW.UI) BW.UI.toast('没有可出征的部曲。', 'warn');
       return;
     }
@@ -1052,13 +1074,18 @@
       captives: 0,
       captivesHandled: false,
       forceSize,
-      reserveSize: Math.max(0, totalAvailable - forceSize),
+      reserveSize: isDetachment ? 0 : Math.max(0, totalAvailable - forceSize),
+      armyId: requestedArmy?.id || 'main',
+      armyName: requestedArmy?.name || st.army.name || '主力',
+      siegeGear: st.army.siegeGear || 0,
+      _detachment: isDetachment ? requestedArmy.detachment : null,
+      _armyBackup: armyBackup,
     };
     siege = s;
     B.active = true;
     city.siege = { attacker: st.player.faction, mode: 'attack', days: 0, since: S.dayIndex(st) };
-    addSiegeLog(s, `你军围住${city.name}。城上守军 ${U.fmtInt(city.garrison)} 人，城内存粮约 ${S.citySupplyDays(city)} 日。`, 'system');
-    addSiegeLog(s, `出征 ${U.fmtInt(s.forceSize)} 人${s.reserveSize ? `（留守 ${U.fmtInt(s.reserveSize)} 人）` : ''}，军粮 ${U.fmtInt(st.resources.grain)} 石，士气 ${S.armyMorale(st)}。`, 'system');
+    addSiegeLog(s, `${s.armyName}围住${city.name}。城上守军 ${U.fmtInt(city.garrison)} 人，城内存粮约 ${S.citySupplyDays(city)} 日。`, 'system');
+    addSiegeLog(s, `出征 ${U.fmtInt(s.forceSize)} 人${s.reserveSize ? `（留守 ${U.fmtInt(s.reserveSize)} 人）` : ''}，攻城器械 ${s.siegeGear}%，军粮 ${U.fmtInt(st.resources.grain)} 石，士气 ${S.armyMorale(st)}。`, 'system');
     renderSiege(s);
   };
 
@@ -1189,6 +1216,7 @@
             <span>城防 <b>${U.fmtInt(city.wall)}</b></span>
             <span>存粮 <b>${U.fmtInt(city.granary)}</b>石</span>
             <span>守军 <b>${U.fmtInt(city.garrison)}</b></span>
+            <span>器械 <b>${s.siegeGear || 0}%</b></span>
             <span>民心 <b>${U.fmtInt(city.support)}</b></span>
           </div>
           <button class="battle-close" data-siege="withdraw">${isAttack ? '撤围' : '突围'}</button>
@@ -1341,7 +1369,7 @@
     return [
       { id: 'encircle', seal: '围', label: '围困', desc: '断其外援，耗其仓廪。约五日。', days: 5, enabled: !s.busy, kind: 'primary' },
       { id: 'cut', seal: '断', label: '断粮道', desc: '遣轻骑截断城外粮道，加速守军崩溃。', days: 4, enabled: !s.busy && !s.cutSupply, kind: 'primary' },
-      { id: 'assault', seal: '攻', label: '强攻', desc: `以 ${U.fmtInt(troops)} 人攻城，城防 ${Math.round(s.city.wall)}。伤亡必重。`, days: 1, enabled: !s.busy && !s.assaulting && troops > 0, kind: 'danger' },
+      { id: 'assault', seal: '攻', label: '强攻', desc: `以 ${U.fmtInt(troops)} 人攻城，城防 ${Math.round(s.city.wall)}，器械 ${s.siegeGear || 0}%。伤亡必重。`, days: 1, enabled: !s.busy && !s.assaulting && troops > 0, kind: 'danger' },
       { id: 'water', seal: '水', label: '水攻', desc: water.allowed ? '筑堰蓄水，决堤灌城。' : water.reason, days: 5, enabled: !s.busy && water.allowed, kind: 'water' },
       { id: 'surrender', seal: '降', label: '劝降', desc: hasIntel ? '城中有内应，成算大增。' : '以兵势、粮尽、士气与重赏劝守将开城。', days: 2, enabled: !s.busy, kind: 'gold' },
       { id: 'withdraw', seal: '退', label: '撤围', desc: '解围而去，保存兵力。', days: 0, enabled: !s.busy },
@@ -1641,16 +1669,17 @@
   async function siegeAssault(s) {
     s.busy = true; s.assaulting = true; renderSiege(s);
     addSiegeLog(s, `你下令强攻。云梯、撞车与弓手一齐压上${s.city.name}城头。`, 'danger');
+    const gear = S.siegeGearFactor(s.siegeGear || 0);
     const result = await B.openField(s.st, {
       name: `强攻${s.city.name}`,
       enemyFaction: s.defenderFaction,
       enemyLeader: '守城校尉',
-      enemySize: Math.max(100, Math.round(s.city.garrison * (0.7 + s.city.morale / 260))),
+      enemySize: Math.max(100, Math.round(s.city.garrison * (0.7 + s.city.morale / 260) / gear)),
       enemyType: '步',
       enemyCount: 2,
       enemyMorale: Math.max(20, s.city.morale - 4),
       cityId: s.cityId,
-      enemyWall: s.city.wall,
+      enemyWall: Math.max(0, s.city.wall - (s.siegeGear || 0) * 0.35),
       terrain: '城',
       mode: 'assault',
       playerForceSize: s.forceSize,
@@ -1677,6 +1706,7 @@
       reward: 0,
       spy: !!S.getFlag(st, `intel_${s.cityId}`),
       forceSize: s.forceSize,
+      siegeGear: s.siegeGear || 0,
     });
     s.subpanel = { type: 'surrender', assessment };
     renderSiege(s);
@@ -1702,6 +1732,7 @@
       deceive,
       spy: !!S.getFlag(st, `intel_${s.cityId}`),
       forceSize: s.forceSize,
+      siegeGear: s.siegeGear || 0,
     });
     s.subpanel = null;
     const chance = mode === 'deceive' ? Math.min(92, a.chance + 4) : a.chance;
@@ -2287,6 +2318,18 @@
     if (!field) B.active = false;
     const el = root();
     if (el) el.innerHTML = '';
+    if (s._detachment && s._armyBackup) {
+      const d = s._detachment;
+      const captured = s.city && (s.city.faction === s.st.player.faction || s.city.governor === 'player');
+      d.units = s.st.army.units;
+      d.generalId = s.st.army.generalId;
+      d.locationId = captured ? s.cityId : s._armyBackup.locationId;
+      d.destinationId = null;
+      d.status = d.units.length ? (captured ? '驻守' : '败退') : '溃散';
+      s.st.army.units = s._armyBackup.units;
+      s.st.army.generalId = s._armyBackup.generalId;
+      s.st.locationId = s._armyBackup.locationId;
+    }
     S.save(s.st);
     if (s.mode === 'defense' && (opts.defeated || (s.city && s.city.faction !== s.st.player.faction))) {
       s.st.phase = s.st.player.health <= 0 ? 'dead' : 'play';

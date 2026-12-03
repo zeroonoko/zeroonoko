@@ -37,7 +37,7 @@
     },
     attack: {
       id: 'attack', seal: '征', label: '出征', days: 0, category: '军务',
-      desc: '派出军队，攻击粮道相邻的敌城；交战立即结算。',
+      desc: '派出军队，围攻粮道相邻的敌城；攻城器械提高破城效率。',
       can(st) {
         if (!st.army.units.length) return { ok: false, reason: '尚无部曲' };
         if (!S.armyList(st).some((a) => S.armyAttackTargets(st, a).length)) {

@@ -319,6 +319,32 @@ function rebelSetup(st) {
     assert.ok(S.armorDefenseMultiplier(80) > S.armorDefenseMultiplier(20));
   });
 
+  await test('守军按人口绑定，不能当作野战军调出', () => {
+    const st = newGame();
+    const city = S.getCity(st, 'luoyang');
+    const max = S.maxCityGarrison(city);
+    assert.ok(max > 0);
+    S.syncCityGarrisons(st, { force: true });
+    assert.strictEqual(city.garrison, max);
+    const before = S.totalTroops(st);
+    const added = S.addUnit(st, { type: '步', size: 120, cityId: st.locationId, armor: 20 });
+    assert.strictEqual(S.totalTroops(st), before + added.unit.size);
+    assert.ok(city.garrison > S.totalTroops(st), '守军不应计入可调野战兵力');
+  });
+
+  await test('攻城器械可提升，装备度越高攻城加成越强', () => {
+    const st = newGame();
+    st.resources.silver = 2000;
+    st.army.siegeGear = 20;
+    const cost = S.siegeGearCost(st);
+    assert.ok(cost > 0);
+    const r = S.upgradeSiegeGear(st);
+    assert.strictEqual(r.ok, true, r.reason);
+    assert.strictEqual(st.army.siegeGear, 30);
+    assert.ok(S.siegeGearFactor(100) > S.siegeGearFactor(20));
+    assert.ok(S.siegeGearFactor(20) > 0);
+  });
+
   await test('各军有独立驻地与主帅，别部可换将', () => {
     const st = newGame();
     st.player.rank = 4;

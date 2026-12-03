@@ -234,6 +234,7 @@
         lastPayDay: 0,
         lastDrillDay: 0,
         name: `${town.name.replace('镇', '')}部曲`,
+        siegeGear: 10,
       },
       generals: [],
       detachments: [],
@@ -358,6 +359,8 @@
     st.detachments = st.detachments || [];
     st.army = st.army || {};
     st.army.generalId = st.army.generalId || null;
+    if (st.army.siegeGear == null) st.army.siegeGear = 10;
+    S.syncCityGarrisons(st);
     st.world = st.world || {};
     st.world.coalitions = st.world.coalitions || [];
     st.world.capitalOriginal = st.world.capitalOriginal || { luoyang: 'wei', jiankang: 'liang' };
@@ -418,6 +421,45 @@
     if (!city) return 0;
     const caps = { 县: 84, 镇: 86, 关: 88, 郡: 92, 州: 96, 都: 99, 牙帐: 80 };
     return caps[city.level] || 90;
+  };
+
+  S.maxCityGarrison = function (city) {
+    if (!city) return 0;
+    const ratios = { 县: 0.04, 镇: 0.17, 关: 0.22, 郡: 0.06, 州: 0.07, 都: 0.08, 牙帐: 0.35 };
+    return Math.max(40, Math.round((city.population || 0) * (ratios[city.level] || 0.06)));
+  };
+
+  S.syncCityGarrisons = function (st, opts = {}) {
+    if (!st || !st.cities) return;
+    st.cities.forEach((city) => {
+      const max = S.maxCityGarrison(city);
+      if (city.siege && !opts.force) {
+        city.garrison = Math.min(city.garrison, max);
+        return;
+      }
+      city.garrison = max;
+    });
+  };
+
+  S.siegeGearCap = 100;
+  S.siegeGearCost = function (st) {
+    const gear = st.army?.siegeGear || 0;
+    return Math.max(45, Math.round(55 + gear * 3.2));
+  };
+  S.siegeGearFactor = function (gear) {
+    return 1 + U.clamp(Number(gear) || 0, 0, 100) / 200;
+  };
+  S.upgradeSiegeGear = function (st) {
+    const gear = st.army?.siegeGear || 0;
+    if (gear >= S.siegeGearCap) return { ok: false, reason: '攻城器械已至极限。' };
+    const cost = S.siegeGearCost(st);
+    if (st.resources.silver < cost) return { ok: false, reason: `打造攻城器械需银 ${cost} 两。` };
+    st.resources.silver -= cost;
+    st.stats.moneySpent += cost;
+    const before = gear;
+    st.army.siegeGear = U.clamp(gear + 10, 0, S.siegeGearCap);
+    S.addLog(st, `【器械】军中打造云梯、撞车与砲石，攻城器械装备度 ${before}% → ${st.army.siegeGear}%，耗银 ${cost} 两。`, 'army');
+    return { ok: true, before, after: st.army.siegeGear, cost, gain: st.army.siegeGear - before };
   };
 
   S.clampCityDevelopment = function (city) {
@@ -2060,6 +2102,7 @@
         city.garrison += Math.round(city.population * 0.001);
       }
     });
+    S.syncCityGarrisons(st);
 
     // 天下大势
     const sim = S.simulateWorldMonth(st);
@@ -3085,9 +3128,10 @@
     const bribe = offer.bribe || 0;
     const bribeFactor = U.clamp(bribe / 22, 0, 10);
     const spy = offer.spy ? 10 : 0;
+    const gearFactor = U.clamp((Number(offer.siegeGear) || 0) * 0.08, 0, 8);
     const wallPenalty = U.clamp(city.wall * 0.05, 0, 6);
     const score = U.clamp(
-      Math.round(8 + ratioFactor + moraleFactor + foodFactor + sizeFactor + reputation + rewardFactor + deception + bribeFactor + spy - wallPenalty),
+      Math.round(8 + ratioFactor + moraleFactor + foodFactor + sizeFactor + reputation + rewardFactor + deception + bribeFactor + spy + gearFactor - wallPenalty),
       0,
       100
     );
