@@ -1707,13 +1707,17 @@
     const grain = U.sum(cities, (c) => c.granary);
     let power = U.sum(cities, (c) => c.garrison * 1 + c.population * 0.03 + c.granary * 0.01 + c.wall * 5);
     if (factionId === st.player.faction) power += S.totalTroops(st) * 1.5;
+    const faction = S.faction(st, factionId);
+    if (faction?.boss) power *= faction.powerMult || 1.5;
     return {
       cities: cities.length,
       population: Math.round(pop),
       troops: Math.round(troops + (factionId === st.player.faction ? S.totalTroops(st) : 0)),
       grain: Math.round(grain),
       power: Math.round(power),
-      faction: S.faction(st, factionId),
+      faction,
+      boss: !!faction?.boss,
+      leaderStats: faction?.rulerStats || null,
     };
   };
   S.factionPower = function (st, factionId) {
@@ -1767,6 +1771,7 @@
     S.addChronicle(st, `${city.name}易帜，归${S.faction(st, factionId)?.name || factionId}。`, 'map');
     U.bus.emit('cityChanged', { st, city, oldFaction: old });
     S.checkCapitalFall(st, city, old, factionId);
+    if (old === 'erzhu') S.checkErzhuCollapse(st, city.id);
     return true;
   };
   S.activateFaction = function (st, factionId) {
@@ -1781,6 +1786,107 @@
         S.revealCities(st, [city.id], { silent: true });
       }
     }
+  };
+
+  S.ensureErzhuSuccessorFactions = function (st) {
+    const templates = {
+      wuchuan_clique: {
+        id: 'wuchuan_clique', name: '武川派', short: '武', seal: '武',
+        color: '#4f7f83', deep: '#2d4d50', capital: 'wuchuan',
+        ruler: '贺拔岳', liege: '贺拔岳', court: '武川军府',
+        desc: '尔朱荣死后，武川镇旧将拥兵自立，以贺拔岳为首，收拢六镇西线部众。',
+        starter: '武川部曲',
+        join: { rank: 2, troops: 500, silver: 60, grain: 40, unitType: '骑', title: '武川都督', minFame: 18 },
+        hidden: false, active: true, culture: 'wei', successorOf: 'erzhu',
+      },
+      huaishuo_clique: {
+        id: 'huaishuo_clique', name: '怀朔派', short: '怀', seal: '怀',
+        color: '#b06a4d', deep: '#67392b', capital: 'huaishuo',
+        ruler: '高欢', liege: '高欢', court: '怀朔军府',
+        desc: '尔朱荣死后，怀朔镇旧部另立旗号，以高欢为首，收拢河北与代北的六镇流民。',
+        starter: '怀朔部曲',
+        join: { rank: 2, troops: 520, silver: 55, grain: 45, unitType: '骑', title: '怀朔都督', minFame: 18 },
+        hidden: false, active: true, culture: 'wei', successorOf: 'erzhu',
+      },
+    };
+    Object.entries(templates).forEach(([id, tpl]) => {
+      if (!st.factions[id]) st.factions[id] = tpl;
+      const f = st.factions[id];
+      f.hidden = false;
+      f.active = true;
+      if (!st.world.activeFactions.includes(id)) st.world.activeFactions.push(id);
+      if (f.capital && !S.getCity(st, f.capital)) f.capital = null;
+    });
+  };
+
+  S.splitErzhuSuccessors = function (st) {
+    if (!st || st.world.erzhuSplit) return null;
+    st.world.erzhuSplit = true;
+    const remaining = st.cities.filter((c) => c.faction === 'erzhu');
+    S.ensureErzhuSuccessorFactions(st);
+    if (st.factions.erzhu) {
+      const old = st.factions.erzhu;
+      old.name = '尔朱派';
+      old.short = '尔';
+      old.seal = '尔';
+      old.ruler = '尔朱兆';
+      old.liege = '尔朱兆';
+      old.court = '晋阳残部';
+      old.desc = '尔朱荣死后，尔朱兆收拢契胡旧部，退保晋阳与代北，仍以尔朱氏为号。';
+      old.starter = '尔朱余部';
+      old.boss = false;
+      old.powerMult = 1;
+      old.active = true;
+      old.hidden = false;
+      old.successorOf = null;
+    }
+    const wuchuanIds = new Set(['wuchuan', 'woye', 'fuming', 'shuozhou', 'shengle', 'yunzhong', 'wuyuan', 'baidao']);
+    const huaishuoIds = new Set(['huaishuo', 'rouxuan', 'huaihuang', 'yuyi']);
+    const wuchuanCities = remaining.filter((c) => wuchuanIds.has(c.id) || c.region === '河套');
+    const huaishuoCities = remaining.filter((c) => !wuchuanCities.includes(c)
+      && (huaishuoIds.has(c.id) || c.region === '代北'));
+    const erzhuCities = remaining.filter((c) => !wuchuanCities.includes(c) && !huaishuoCities.includes(c));
+    const groups = [
+      { id: 'erzhu', cities: erzhuCities },
+      { id: 'wuchuan_clique', cities: wuchuanCities },
+      { id: 'huaishuo_clique', cities: huaishuoCities },
+    ];
+    // 至少让三个继业势力各有一城；城池不足时按剩余数量分配。
+    const all = groups.flatMap((g) => g.cities);
+    if (all.length >= 3) {
+      groups.forEach((g) => {
+        if (g.cities.length) return;
+        const donor = groups.slice().sort((a, b) => b.cities.length - a.cities.length)[0];
+        if (donor && donor.cities.length > 1) {
+          g.cities.push(donor.cities.pop());
+          if (!all.includes(g.cities[0])) all.push(g.cities[0]);
+        }
+      });
+    }
+    groups.forEach((g) => {
+      const faction = S.faction(st, g.id);
+      if (!faction) return;
+      if (g.cities.length) {
+        faction.capital = g.cities[0].id;
+        g.cities.forEach((city) => S.setCityFaction(st, city.id, g.id));
+      } else {
+        faction.capital = null;
+      }
+      S.activateFaction(st, g.id);
+    });
+    const splitNames = groups.map((g) => S.faction(st, g.id)?.name || g.id).join('、');
+    S.addWorldLog(st, `【分化】尔朱荣既死，契胡旧部裂为${splitNames}。`);
+    S.addChronicle(st, `尔朱荣败亡，部众分化为${splitNames}。`, 'major');
+    S.addLog(st, `【分化】尔朱氏势力分裂为尔朱派、武川派与怀朔派，北方再添三面旗。`, 'major');
+    S.revealCities(st, groups.flatMap((g) => g.cities.map((c) => c.id)), { silent: true });
+    return { groups: groups.map((g) => ({ id: g.id, cities: g.cities.map((c) => c.name) })) };
+  };
+
+  S.checkErzhuCollapse = function (st, lostCityId) {
+    if (!st || !st.world?.erzhuTriggered || st.world.erzhuSplit) return null;
+    const remaining = st.cities.filter((c) => c.faction === 'erzhu');
+    if (lostCityId !== 'jinyang' && remaining.length > 0) return null;
+    return S.splitErzhuSuccessors(st);
   };
   S.revealCities = function (st, ids, opts = {}) {
     const newly = [];
@@ -3093,6 +3199,7 @@
     S.addLog(st, `【克城】${city.name}落入${S.faction(st, newFaction)?.name || newFaction}之手。`, 'war');
     S.addChronicle(st, `${city.name}易帜。`, 'map');
     S.checkCapitalFall(st, city, oldFaction, newFaction);
+    if (oldFaction === 'erzhu') S.checkErzhuCollapse(st, city.id);
     const commanderyCascade = newFaction === 'player' && st.player.faction === 'player' && city.seat
       ? S.triggerCommanderySurrender(st, city)
       : null;

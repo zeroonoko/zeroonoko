@@ -5144,3 +5144,11 @@ body.reduce-motion *::after {
 .siege-gear-row > span { color: #9b8a70; font-size: 9px; letter-spacing: .03em; }
 .siege-gear-row b { color: #d4bd8b; font-family: var(--serif); font-size: 15px; }
 .siege-gear-row small { color: #817562; font-size: 8px; }
+
+/* 尔朱霸主标记 */
+.boss-tag {
+  display: inline-block; margin-left: 5px; padding: 1px 4px 0;
+  border: 1px solid rgba(184,76,60,.55); color: #c97d61;
+  font-family: var(--sans); font-size: 8px; font-style: normal; letter-spacing: .1em;
+  vertical-align: 1px;
+}

@@ -319,6 +319,28 @@ function rebelSetup(st) {
     assert.ok(S.armorDefenseMultiplier(80) > S.armorDefenseMultiplier(20));
   });
 
+  await test('尔朱荣是霸主级势力，败亡后分化为尔朱/武川/怀朔三派', () => {
+    const st = newGame();
+    S.activateFaction(st, 'erzhu');
+    st.world.erzhuTriggered = true;
+    ['jinyang', 'pingcheng', 'zhongshan', 'shuozhou'].forEach((id) => {
+      S.setCityFaction(st, id, 'erzhu');
+    });
+    const boss = S.faction(st, 'erzhu');
+    assert.strictEqual(boss.boss, true);
+    assert.ok(boss.powerMult > 1);
+    assert.ok(S.factionStats(st, 'erzhu').power > 0);
+    S.setCityFaction(st, 'jinyang', 'player');
+    assert.strictEqual(st.world.erzhuSplit, true);
+    const names = ['erzhu', 'wuchuan_clique', 'huaishuo_clique'].map((id) => S.faction(st, id));
+    assert.ok(names.every((f) => f && f.active));
+    assert.strictEqual(S.faction(st, 'erzhu').name, '尔朱派');
+    assert.strictEqual(S.faction(st, 'wuchuan_clique').name, '武川派');
+    assert.strictEqual(S.faction(st, 'huaishuo_clique').name, '怀朔派');
+    const owned = ['erzhu', 'wuchuan_clique', 'huaishuo_clique'].map((id) => S.factionStats(st, id).cities);
+    assert.ok(owned.every((n) => n >= 1), `三派都应有城池：${owned.join('/')}`);
+  });
+
   await test('辖区匪患肃清后不再刷新小规模交战任务', () => {
     const st = newGame();
     const region = S.currentCity(st).region;
