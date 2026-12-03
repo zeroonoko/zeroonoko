@@ -72,6 +72,7 @@ index.html
 - 北朝后期由 `S.ensureNorthernFactions` 建立东魏、西魏、北齐、北周四套势力模板；`S.splitNorthernWei` 按城位置分治，`S.foundNorthernQi`/`S.foundNorthernZhou`/`S.unifyNorthernDynasties` 完成代魏、灭齐与国灭入队。`S.checkTimers` 依次排入 `northern_split`、沙苑、邙山、玉壁、齐代魏、周代魏与周灭齐。
 - `S.cityCommander` 为每座敌城生成守将与“上面猜忌”值；`S.surrenderAssessment` 普通状态把劝降压到约 2%–38%，守将猜忌 ≥60 或粮尽才提高到 76% 以上。`S.armorAttackMultiplier`/`S.armorDefenseMultiplier` 与 `S.playerFieldPower` 同步放大披甲权重。
 - `S.ensureFactionWarlords` 为势力建立小军阀并把每座城挂到军阀与守将；`S.checkFactionSeatFall` 在治所失守且未突围时调用 `S.splitFactionWarlords`，旧部各立新势力。`S.assignCityGovernor` 允许自立玩家把将领任命为城守，城邑页与天下页分别显示守将与军阀排名。
+- `map.js` 按 `REGION_COLORS` 绘制地域色层与纹理，山脉加入暖色山脊/雪线，河流使用青蓝渐变，势力光晕、边界与道路提高色彩层次；所有绘制保持在 Canvas 单帧内完成。
 - `S.revealAllCities` 在初始化和迁移时揭示全图；`S.checkTimers` 按年月自动排入六镇、关陇、河北与尔朱荣大事件；尔朱荣军议链 `erzhu_council → erzhu_capital → erzhu_talent` 将军议选择写入 `world.erzhuChoices`，并影响势力战力、洛阳归属与三派分化。
 - 别部保存在 `st.detachments`，每支有自己的 units/general/location/status；`S.advanceDetachments` 随 `S.advanceDays` 推进，敌城抵达时调用 `S.resolveDetachmentAssault`。
 - 匪患保存在 `world.banditry[region]`，以 total/cleared 计数，清零后不再补充。

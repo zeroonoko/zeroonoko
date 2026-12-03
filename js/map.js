@@ -8,6 +8,22 @@
 
   const MAP_W = 1600;
   const MAP_H = 920;
+  const REGION_COLORS = {
+    朔漠: '#96915a',
+    河套: '#a08d58',
+    代北: '#8d7051',
+    幽燕: '#6e7b69',
+    河北: '#9a7c50',
+    河南: '#a48655',
+    并州: '#8d6f50',
+    关中: '#a58455',
+    陇右: '#9b7d55',
+    河西: '#ad8b59',
+    荆襄: '#58725c',
+    巴蜀: '#4e7259',
+    江东: '#4f7072',
+    淮南: '#627c5e',
+  };
   const LON_MIN = 93.7;
   const LON_MAX = 122.2;
   const LAT_MIN = 29.1;
@@ -392,6 +408,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     drawBase(now);
+    drawRegionWash(now);
     if (M.showFactions) drawFactions(now);
     drawTerrain(now);
     if (M.showRoutes) drawRoads(now);
@@ -405,9 +422,10 @@
 
   function drawBase(now) {
     const bg = ctx.createLinearGradient(0, 0, w, h);
-    bg.addColorStop(0, '#0c110e');
-    bg.addColorStop(0.5, '#111712');
-    bg.addColorStop(1, '#090e0c');
+    bg.addColorStop(0, '#0d1510');
+    bg.addColorStop(0.42, '#152016');
+    bg.addColorStop(0.72, '#101a13');
+    bg.addColorStop(1, '#090f0c');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
     // 淡淡的经纬网
@@ -450,6 +468,53 @@
     drawRivers(now);
   }
 
+  function drawRegionWash(now) {
+    if (!st) return;
+    const groups = new Map();
+    (st.knownCities || []).forEach((id) => {
+      const city = S.getCity(st, id);
+      if (!city) return;
+      if (!groups.has(city.region)) groups.set(city.region, []);
+      groups.get(city.region).push(city);
+    });
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    groups.forEach((cities, region) => {
+      const color = REGION_COLORS[region] || '#887b5e';
+      const pts = cities.map((c) => screenPoint(cityPoint(c)));
+      if (!pts.length) return;
+      const cx = U.avg(pts, (p) => p.x);
+      const cy = U.avg(pts, (p) => p.y);
+      const spanX = Math.max(70, (Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x))) * 0.7 + 90);
+      const spanY = Math.max(55, (Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y))) * 0.7 + 70);
+      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(spanX, spanY));
+      grad.addColorStop(0, U.hexToRgba(color, 0.105));
+      grad.addColorStop(0.58, U.hexToRgba(color, 0.045));
+      grad.addColorStop(1, U.hexToRgba(color, 0));
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, spanX, spanY, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+      // 地形纹理：细小的土脊与草线，避免整张图只有色块。
+      const rng = U.rng(`map-region:${region}`);
+      ctx.strokeStyle = U.hexToRgba(color, 0.055);
+      ctx.lineWidth = 0.8;
+      for (let i = 0; i < 16; i++) {
+        const a = rng() * Math.PI * 2;
+        const rr = Math.sqrt(rng());
+        const px = cx + Math.cos(a) * spanX * rr * 0.8;
+        const py = cy + Math.sin(a) * spanY * rr * 0.8;
+        const len = 4 + rng() * 12;
+        const slope = (rng() - 0.5) * 5;
+        ctx.beginPath();
+        ctx.moveTo(px - len / 2, py);
+        ctx.quadraticCurveTo(px, py + slope, px + len / 2, py);
+        ctx.stroke();
+      }
+    });
+    ctx.restore();
+  }
+
   function drawSea() {
     const coast = [
       [121.8, 40.8], [121.3, 40.2], [120.4, 39.5], [119.4, 39.15],
@@ -475,9 +540,10 @@
     ctx.lineTo(pts[0].x + 30, h + 100);
     ctx.closePath();
     const sea = ctx.createLinearGradient(w * 0.8, 0, w, h);
-    sea.addColorStop(0, '#0c1818');
-    sea.addColorStop(0.5, '#0a1516');
-    sea.addColorStop(1, '#081111');
+    sea.addColorStop(0, '#0d2224');
+    sea.addColorStop(0.42, '#0b1d20');
+    sea.addColorStop(0.78, '#091719');
+    sea.addColorStop(1, '#071213');
     ctx.fillStyle = sea;
     ctx.fill();
     // 海纹
@@ -581,18 +647,34 @@
           const seed = U.rng(`${r.name}:${s}`);
           const ww = 5 + seed() * 7;
           const hh = 3 + seed() * 6;
-          ctx.strokeStyle = `rgba(132,130,110,${0.14 + seed() * 0.14})`;
+          const mountainTints = ['#96805d', '#78806d', '#a08763', '#6d786a'];
+          const tint = mountainTints[ri % mountainTints.length];
+          ctx.strokeStyle = U.hexToRgba(tint, 0.18 + seed() * 0.16);
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(x - ww, y + 2);
           ctx.lineTo(x, y - hh);
           ctx.lineTo(x + ww, y + 2);
           ctx.stroke();
+          // 山脊背光，给山体一点暖色与层次。
+          ctx.strokeStyle = U.hexToRgba('#d8c49a', 0.055 + seed() * 0.04);
+          ctx.beginPath();
+          ctx.moveTo(x - ww * 0.82, y + 1.4);
+          ctx.lineTo(x, y - hh);
+          ctx.stroke();
           if (view.scale > baseFit * 1.8 && s % 2 === 0) {
             ctx.beginPath();
             ctx.moveTo(x - ww * 0.4, y + 1);
             ctx.lineTo(x + ww * 0.2, y - hh * 0.45);
-            ctx.strokeStyle = 'rgba(158,153,128,0.10)';
+            ctx.strokeStyle = 'rgba(196,181,145,0.13)';
+            ctx.stroke();
+          }
+          if (r.pts[0][1] > 37.5 && s % 5 === 0) {
+            ctx.strokeStyle = 'rgba(228,218,190,0.16)';
+            ctx.beginPath();
+            ctx.moveTo(x - ww * 0.22, y - hh * 0.42);
+            ctx.lineTo(x, y - hh);
+            ctx.lineTo(x + ww * 0.22, y - hh * 0.42);
             ctx.stroke();
           }
         }
@@ -621,11 +703,17 @@
     rivers.forEach((river) => {
       const pts = river.pts.map((p) => screenFromLonLat(p[0], p[1]));
       drawSmoothPath(pts);
-      ctx.strokeStyle = 'rgba(73,120,124,0.40)';
+      const first = pts[0];
+      const last = pts[pts.length - 1];
+      const riverGrad = ctx.createLinearGradient(first.x, first.y, last.x, last.y);
+      riverGrad.addColorStop(0, 'rgba(64,132,150,0.34)');
+      riverGrad.addColorStop(0.45, 'rgba(74,153,166,0.52)');
+      riverGrad.addColorStop(1, 'rgba(57,119,139,0.30)');
+      ctx.strokeStyle = riverGrad;
       ctx.lineWidth = Math.max(1, river.width * U.clamp(view.scale / baseFit, 0.7, 2.1));
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(73,120,124,0.10)';
-      ctx.lineWidth = ctx.lineWidth * 3;
+      ctx.strokeStyle = 'rgba(91,174,184,0.13)';
+      ctx.lineWidth = ctx.lineWidth * 3.2;
       ctx.stroke();
       if (view.scale > baseFit * 1.35 && ['黄河', '长江', '淮水', '汉水'].includes(river.name)) {
         const mid = pts[Math.floor(pts.length * 0.45)];
@@ -680,8 +768,8 @@
         const p = screenPoint(cityPoint(c));
         const radius = (c.tier === 1 ? 78 : c.level === '牙帐' ? 50 : 48) * U.clamp(view.scale, 0.55, 1.8);
         const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius);
-        grad.addColorStop(0, U.hexToRgba(f.color, 0.15));
-        grad.addColorStop(0.55, U.hexToRgba(f.color, 0.06));
+        grad.addColorStop(0, U.hexToRgba(f.color, 0.20));
+        grad.addColorStop(0.55, U.hexToRgba(f.color, 0.075));
         grad.addColorStop(1, U.hexToRgba(f.color, 0));
         ctx.fillStyle = grad;
         ctx.beginPath();
@@ -700,9 +788,9 @@
       ctx.save();
       ctx.beginPath();
       smoothPolygon(expanded);
-      ctx.fillStyle = U.hexToRgba(f.color, 0.035);
+      ctx.fillStyle = U.hexToRgba(f.color, 0.055);
       ctx.fill();
-      ctx.strokeStyle = U.hexToRgba(f.color, 0.20);
+      ctx.strokeStyle = U.hexToRgba(f.color, 0.32);
       ctx.lineWidth = 1;
       ctx.setLineDash([2, 8]);
       ctx.stroke();
@@ -829,11 +917,11 @@
       const atWar = a.faction !== b.faction && S.isAtWar(st, a.faction, b.faction);
       const same = a.faction === b.faction;
       const isPlayer = a.faction === playerFaction || b.faction === playerFaction || a.governor === 'player' || b.governor === 'player';
-      let color = 'rgba(183,161,118,0.12)';
-      if (atWar) color = 'rgba(187,77,57,0.24)';
+      let color = 'rgba(183,161,118,0.16)';
+      if (atWar) color = 'rgba(204,78,57,0.34)';
       else if (same) {
         const f = S.faction(st, a.faction);
-        color = U.hexToRgba(f ? f.color : '#b7a176', isPlayer ? 0.28 : 0.14);
+        color = U.hexToRgba(f ? f.color : '#b7a176', isPlayer ? 0.38 : 0.20);
       }
       ctx.strokeStyle = color;
       ctx.lineWidth = atWar ? 1.15 : 0.85;
