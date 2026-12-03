@@ -805,6 +805,23 @@ function rebelSetup(st) {
     assert.ok(st.resources.silver + st.resources.grain < 2400);
   });
 
+  await test('玩家战死后由主将接掌并继续游戏', () => {
+    const st = newGame();
+    const general = S.generateGeneral(st, { seed: 'successor-test' });
+    S.addGeneral(st, general);
+    assert.strictEqual(S.assignGeneral(st, general.id).ok, true);
+    st.player.health = 0;
+    assert.ok(S.successionCandidate(st));
+    const result = S.succeedWithGeneral(st, general.id);
+    assert.strictEqual(result.ok, true);
+    assert.strictEqual(st.player.name, general.name);
+    assert.ok(st.player.health > 0);
+    assert.strictEqual(st.phase, 'play');
+    assert.strictEqual(st.army.generalId, null);
+    assert.ok(!st.generals.some((g) => g.id === general.id));
+    assert.strictEqual(st.player.successions, 1);
+  });
+
   await test('手动档案槽与导出导入档案可读取', () => {
     const st = newGame();
     st.player.name = '档案测试';

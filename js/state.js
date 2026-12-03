@@ -623,6 +623,46 @@
     return (st.generals || []).find((g) => g.id === st.army.generalId) || null;
   };
 
+  S.successionCandidate = function (st) {
+    const general = S.armyGeneral(st);
+    if (!general) return null;
+    return general;
+  };
+
+  S.succeedWithGeneral = function (st, generalId = null) {
+    const general = generalId
+      ? (st.generals || []).find((g) => g.id === generalId)
+      : S.successionCandidate(st);
+    if (!general) return { ok: false, reason: '没有可继任的主将。' };
+    const oldName = st.player.name;
+    st.player.formerNames = st.player.formerNames || [];
+    st.player.formerNames.push(oldName);
+    st.player.predecessor = oldName;
+    st.player.successions = (st.player.successions || 0) + 1;
+    st.player.name = general.name;
+    st.player.title = general.title || '主帅';
+    st.player.martial = U.clamp(Math.round(general.might || st.player.martial), 30, 100);
+    st.player.cunning = U.clamp(Math.round(general.intellect || st.player.cunning), 30, 100);
+    st.player.governance = U.clamp(Math.round(((general.command || 50) + (general.intellect || 50)) / 2), 30, 100);
+    st.player.charisma = U.clamp(Math.round((general.command || 50) * 0.8 + (general.loyalty || 50) * 0.2), 30, 100);
+    st.player.healthMax = Math.max(100, st.player.healthMax || 100);
+    st.player.health = Math.round(st.player.healthMax * 0.88);
+    st.army.generalId = null;
+    st.generals = (st.generals || []).filter((g) => g.id !== general.id);
+    if (!S.factionControlsCity(st, st.locationId)) {
+      const home = S.territories(st).find((c) => c.id !== st.locationId) || S.territories(st)[0];
+      if (home) st.locationId = home.id;
+    }
+    st.phase = 'play';
+    st.ui = st.ui || {};
+    st.ui.autoTimeline = false;
+    S.addLog(st, `【继任】${oldName}战死，主将${general.name}接掌部曲与旗号。`, 'milestone');
+    S.addChronicle(st, `${oldName}卒，${general.name}继领其众。`, 'major');
+    S.remember(st, `${oldName}倒下后，${general.name}接过了你的旗。`);
+    U.bus.emit('succession', { st, general, oldName });
+    return { ok: true, general, oldName };
+  };
+
   S.assignGeneral = function (st, generalId) {
     if (!generalId) {
       st.army.generalId = null;
