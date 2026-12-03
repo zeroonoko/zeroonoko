@@ -1885,6 +1885,247 @@
         },
       });
     },
+    liang_northern_expedition: function (st) {
+      return D.makeEvent(st, {
+        key: 'major_liang_north',
+        title: '淮上风急',
+        scene: '建康 · 台城',
+        speaker: { name: '萧衍', title: '梁武帝', seal: '梁' },
+        body: [
+          `普通六年，北魏六镇饥乱的消息沿淮水传到建康。寿阳、钟离一线的斥候一夜三报，说魏军正在换防，淮北州县人心浮动。`,
+          `梁武帝萧衍在台城召对。朱异立在阶下，主张趁乱北伐；也有老臣提醒，江左的钱粮与民力已经经不起一场大战。`,
+          `你站在殿中，听见殿外的江风把幡旗吹得猎猎作响。这一仗，是打，还是等？`,
+        ],
+        choices: [
+          C('请命北讨，先取寿阳', '北伐 · 军功与声望', {
+            merit: 6,
+            fame: 3,
+            flag: { liang_north: 'attack' },
+          }, '你领命出镇淮上。寿阳城下的第一面梁旗，是你亲手插下的。', {
+            apply: (state) => {
+              state.world.tension = U.clamp(state.world.tension + 7, 0, 100);
+              if (!S.isAtWar(state, 'liang', 'wei')) S.declareWar(state, 'liang', 'wei', '梁军北伐，淮上大战再起。');
+              S.addWorldLog(state, '【北伐】梁军出淮上，直指寿阳，魏廷急调边军南下。');
+              return '你选择了北伐。淮水两岸的烽火，从此与你有关。';
+            },
+          }),
+          C('持重守淮，先固江防', '守备 · 民心与粮草', {
+            merit: 3,
+            fame: 1,
+            flag: { liang_north: 'defend' },
+          }, '你没有北上，而是把粮船与烽燧重新排了一遍。淮上的百姓说，今年总算有人先想着守城。', {
+            apply: (state) => {
+              state.resources.grain += 120;
+              state.stats.grainEarned += 120;
+              const city = S.currentCity(state);
+              if (city) city.support = U.clamp(city.support + 5, 0, 100);
+              S.addWorldLog(state, '【江防】梁廷整饬淮防，暂取守势。');
+              return '你选择先守住江左的门户。';
+            },
+          }),
+          C('入朝附朱异，先取朝中权柄', '恩宠 + 猜疑', {
+            favor: 7,
+            suspicion: 5,
+            flag: { liang_north: 'court' },
+          }, '你在台城多留了半月。朱异收下了你的名刺，也记住了你的名字。', {
+            apply: (state) => {
+              state.court.favor = U.clamp(state.court.favor + 6, 0, 100);
+              state.court.suspicion = U.clamp(state.court.suspicion + 4, 0, 100);
+              return '你没有急着去淮上，而是先站到了台城的廊下。';
+            },
+          }),
+        ],
+        tags: ['大事件', '南梁', '北伐'],
+        onResolve: (state) => {
+          state.world.liangNorthTriggered = true;
+          S.addChronicle(state, '梁廷议北伐，淮上风云再起。', 'major');
+          U.bus.emit('major', { st: state, key: 'liang_north' });
+          return '南朝的史书翻到了新的一页。';
+        },
+      });
+    },
+    liang_chen_qingzhi: function (st) {
+      return D.makeEvent(st, {
+        key: 'major_liang_chen',
+        title: '白袍入洛',
+        scene: '淮上 · 梁军大营',
+        speaker: { name: '陈庆之', title: '梁军主将', seal: '陈' },
+        body: [
+          `大通二年，陈庆之率七千白袍军护送元颢北还。十四旬间，三十二城望风而下，洛阳的门户已经在眼前。`,
+          `军帐里摊着一张被雨水泡软的地图。陈庆之问你：“洛阳近在咫尺，可我们的粮道还留在淮上。你说，是进，还是等？”`,
+          `帐外白袍被风吹得猎猎作响。你知道，这一战若成，江南的兵锋将第一次真正踏进洛阳。`,
+        ],
+        choices: [
+          C('随白袍军北进，直取洛阳', '奇功 · 高风险', {
+            merit: 8,
+            fame: 5,
+            flag: { liang_chen: 'advance' },
+          }, '你随陈庆之渡过洛水。洛阳城头的魏旗在暮色里落下，白袍军的名声传遍南北。', {
+            apply: (state) => {
+              state.world.tension = U.clamp(state.world.tension + 10, 0, 100);
+              const c = S.getCity(state, 'luoyang');
+              if (c && c.faction !== 'player' && c.governor !== 'player') {
+                c.faction = 'liang';
+                c.governor = null;
+                S.activateFaction(state, 'liang');
+              }
+              S.addWorldLog(state, '【入洛】陈庆之白袍军攻入洛阳，梁军声势大振。');
+              return '你赌上了白袍军的名声，也赌上了自己的命。';
+            },
+          }),
+          C('留守淮上，替白袍军护住粮道', '稳妥 · 军功与补给', {
+            merit: 5,
+            fame: 2,
+            flag: { liang_chen: 'supply' },
+          }, '你没有去洛阳，而是把粮船一船一船送过淮水。陈庆之在前方走得越远，越知道你这条粮道有多重要。', {
+            apply: (state) => {
+              state.resources.grain += 180;
+              state.stats.grainEarned += 180;
+              S.addWorldLog(state, '【粮道】梁军稳守淮上粮道，白袍军无后顾之忧。');
+              return '你选择做那个留在后方的人。';
+            },
+          }),
+          C('上书梁帝，劝止孤军深入', '保境 · 朝堂声望', {
+            favor: 4,
+            fame: 1,
+            flag: { liang_chen: 'stop' },
+          }, '你写了一封长奏，说白袍军孤军深入，洛阳虽近，归路更长。台城的回复只有四个字：知道了。', {
+            apply: (state) => {
+              state.court.favor = U.clamp(state.court.favor + 4, 0, 100);
+              state.world.tension = U.clamp(state.world.tension + 2, 0, 100);
+              S.addWorldLog(state, '【止战】你上书劝止孤军深入，梁廷未再增援洛阳。');
+              return '你知道这封奏书未必能改变什么，但总得有人写。';
+            },
+          }),
+        ],
+        tags: ['大事件', '南梁', '陈庆之'],
+        onResolve: (state) => {
+          state.world.liangChenTriggered = true;
+          S.addChronicle(state, '陈庆之白袍入洛，南梁兵锋一度抵近洛阳。', 'major');
+          U.bus.emit('major', { st: state, key: 'liang_chen' });
+          return '白袍军的名字，从此留在了南北两朝的史书里。';
+        },
+      });
+    },
+    liang_houjing: function (st) {
+      return D.makeEvent(st, {
+        key: 'major_liang_houjing',
+        title: '河南来客',
+        scene: '建康 · 台城偏殿',
+        speaker: { name: '萧衍', title: '梁武帝', seal: '梁' },
+        body: [
+          `太清元年，东魏大将侯景以河南十三州来降。他派来的使者跪在阶下，说侯景愿以河南之地为梁臣。`,
+          `朱异说这是天赐良机；也有人低声提醒，侯景是反复无常的豺狼，河南之地未必守得住。`,
+          `梁武帝已经老了。他看着殿外的雨，问你：“你说，收，还是不收？”`,
+        ],
+        choices: [
+          C('纳侯景，授以河南', 'historical 接纳 · 风险暗伏', {
+            favor: 4,
+            fame: 2,
+            flag: { houjing: 'accept' },
+          }, '梁廷接纳了侯景。河南的降表送进台城时，没有人知道这头狼会在几年后反咬一口。', {
+            apply: (state) => {
+              state.world.houjing = 'accepted';
+              state.world.tension = U.clamp(state.world.tension + 8, 0, 100);
+              S.addWorldLog(state, '【纳降】梁廷接纳侯景，授河南大将军，河南之地名义归梁。');
+              return '你收下了一头狼，也收下了一块烫手的河南。';
+            },
+          }),
+          C('先缴其兵，分置河南降众', '削权 · 稳中求胜', {
+            merit: 4,
+            fame: -1,
+            flag: { houjing: 'disarm' },
+          }, '侯景的使者被留在驿馆，河南降军被拆散安置。侯景没有立刻反，但也没有再信过梁廷。', {
+            apply: (state) => {
+              state.world.houjing = 'disarmed';
+              state.world.tension = U.clamp(state.world.tension + 3, 0, 100);
+              S.addWorldLog(state, '【削藩】梁廷先收侯景兵权，分置河南降众。');
+              return '你选了更稳的一步，也把侯景逼到了墙角。';
+            },
+          }),
+          C('拒其降表，严守淮防', '保境 · 不纳降将', {
+            merit: 2,
+            favor: 2,
+            flag: { houjing: 'reject' },
+          }, '梁廷没有接纳侯景。使者被礼送出境，淮上的烽燧却从此多了一重戒备。', {
+            apply: (state) => {
+              state.world.houjing = 'rejected';
+              state.resources.grain += 60;
+              S.addWorldLog(state, '【拒降】梁廷拒绝侯景归降，河南之地仍属东魏。');
+              return '你把门关上了，也把一场可能的祸事关在门外。';
+            },
+          }),
+        ],
+        tags: ['大事件', '南梁', '侯景'],
+        onResolve: (state) => {
+          state.world.liangHoujingTriggered = true;
+          S.addChronicle(state, '侯景河南来降，梁廷去取之间，伏下此后大乱。', 'major');
+          U.bus.emit('major', { st: state, key: 'liang_houjing' });
+          return '台城的雨没有停。';
+        },
+      });
+    },
+    liang_taicheng: function (st) {
+      return D.makeEvent(st, {
+        key: 'major_liang_taicheng',
+        title: '台城风雨',
+        scene: '建康 · 台城',
+        speaker: { name: '萧衍', title: '梁武帝', seal: '梁' },
+        body: [
+          `太清二年，侯景举兵反梁，直逼建康。台城的城门在雨里紧闭，城外的叛军已经把秦淮河两岸的烟火压成一条灰线。`,
+          `梁武帝已经八十多岁，仍坐在殿中听报。朱异低着头，谁也不敢先开口。你手里还有一支兵，是救台城，还是保自己的城？`,
+          `江风穿廊而过，吹得灯烛忽明忽暗。你知道，这一夜之后，南朝的天下不会再是原来的样子。`,
+        ],
+        choices: [
+          C('率军勤王，死守台城', '孤忠 · 高风险高声望', {
+            merit: 8,
+            fame: 6,
+            flag: { taicheng: 'defend' },
+          }, '你带兵入援台城。城门在你身后合拢，秦淮河的潮声被战鼓压了下去。', {
+            apply: (state) => {
+              state.world.taicheng = 'defended';
+              state.world.tension = U.clamp(state.world.tension + 12, 0, 100);
+              S.addWorldLog(state, '【勤王】你率军入援台城，与侯景叛军隔河对峙。');
+              return '你选择站到台城的城头上。';
+            },
+          }),
+          C('保境安民，不卷入党争', '守土 · 民心与实力', {
+            merit: 3,
+            fame: -1,
+            flag: { taicheng: 'hold' },
+          }, '你没有去台城，而是封了边境、开了仓廪。百姓说你不忠，也有人说你至少保住了他们的家。', {
+            apply: (state) => {
+              state.world.taicheng = 'held';
+              const city = S.currentCity(state);
+              if (city) city.support = U.clamp(city.support + 8, 0, 100);
+              state.resources.grain += 80;
+              S.addWorldLog(state, '【保境】台城被围，你选择保境安民，不赴建康。');
+              return '你选择先保住眼前的人。';
+            },
+          }),
+          C('与侯景通款，另谋出路', '权变 · 声名受损', {
+            fame: -5,
+            cunning: 3,
+            flag: { taicheng: 'deal' },
+          }, '你派人渡过秦淮河，递了一封没有署名的信。侯景收下了信，也收下了你的把柄。', {
+            apply: (state) => {
+              state.world.taicheng = 'dealt';
+              state.player.relations.houjing = 25;
+              state.world.tension = U.clamp(state.world.tension + 6, 0, 100);
+              S.addWorldLog(state, '【通款】你与侯景暗中通款，台城之围多了几分说不清的变数。');
+              return '你给自己留了一条后路，也留下了一笔洗不掉的账。';
+            },
+          }),
+        ],
+        tags: ['大事件', '南梁', '侯景之乱'],
+        onResolve: (state) => {
+          state.world.liangSiegeTriggered = true;
+          S.addChronicle(state, '侯景围台城，南梁天下大乱。', 'major');
+          U.bus.emit('major', { st: state, key: 'liang_taicheng' });
+          return '台城的灯，终究还是亮着。';
+        },
+      });
+    },
   };
 
   function triggerRebellionWorld(st) {
@@ -1994,7 +2235,13 @@
     U.bus.emit('major', { st, key: 'erzhu' });
   }
 
+  const NORTHERN_MAJOR_KEYS = new Set([
+    'six_garrisons', 'guanlong_rebellion', 'hebei_rebellion', 'erzhu_rise',
+    'erzhu_council', 'erzhu_capital', 'erzhu_talent',
+  ]);
+
   D.major = function (st, key) {
+    if (S.isSouthernOrigin(st) && NORTHERN_MAJOR_KEYS.has(key)) return null;
     const fn = D.historyEvents[key];
     if (!fn) return null;
     return fn(st);

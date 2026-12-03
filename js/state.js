@@ -156,6 +156,7 @@
       originName: origin.name,
       townId: town.cityId,
       townName: town.name,
+      southernOrigin: isJiangnanHome || origin.id === 'jiangnan',
       age: 19,
       health: healthMax,
       healthMax,
@@ -265,6 +266,10 @@
         erzhuChoices: {},
         factionFallQueue: [],
         unified: false,
+        liangNorthTriggered: false,
+        liangChenTriggered: false,
+        liangHoujingTriggered: false,
+        liangSiegeTriggered: false,
         liuzhenActive: false,
         hebeiActive: false,
         guanlongActive: false,
@@ -2842,10 +2847,75 @@
     return { repelled: true, city, enemyFaction, report: `${city.name}击退${S.faction(st, enemyFaction)?.name || '敌军'}。` };
   };
 
+  S.advanceNorthernBackground = function (st, dateNum) {
+    const w = st.world;
+    if (dateNum >= 52404 && !w.rebellionTriggered) {
+      w.rebellionTriggered = true;
+      w.liuzhenActive = true;
+      S.activateFaction(st, 'liuzhen');
+      ['woye', 'fuming', 'rouxuan'].forEach((id) => {
+        const city = S.getCity(st, id);
+        if (city && !S.playerServes(st, city.faction)) {
+          city.faction = 'liuzhen';
+          city.governor = null;
+        }
+      });
+      S.addWorldLog(st, '【北报】沃野镇破六韩拔陵杀将举义，六镇乱起。建康收到的只有一封又一封的边报。');
+    }
+    if (dateNum >= 52502 && !w.guanlongTriggered) {
+      w.guanlongTriggered = true;
+      S.activateFaction(st, 'guanlong');
+      const city = S.getCity(st, 'gaoping');
+      if (city && !S.playerServes(st, city.faction)) {
+        city.faction = 'guanlong';
+        city.governor = null;
+      }
+      S.addWorldLog(st, '【关中】秦陇流民起事，关陇渐乱。');
+    }
+    if (dateNum >= 52603 && !w.hebeiTriggered) {
+      w.hebeiTriggered = true;
+      S.activateFaction(st, 'hebei');
+      const city = S.getCity(st, 'xindu');
+      if (city && !S.playerServes(st, city.faction)) {
+        city.faction = 'hebei';
+        city.governor = null;
+      }
+      S.addWorldLog(st, '【河北】葛荣聚流民于河北，北方州县多不奉洛阳号令。');
+    }
+    if (dateNum >= 52802 && !w.erzhuTriggered) {
+      w.erzhuTriggered = true;
+      S.activateFaction(st, 'erzhu');
+      ['jinyang', 'pingcheng'].forEach((id) => {
+        const city = S.getCity(st, id);
+        if (city && !S.playerServes(st, city.faction)) {
+          city.faction = 'erzhu';
+          city.governor = null;
+        }
+      });
+      S.addWorldLog(st, '【晋阳】尔朱荣据晋阳，契胡兵势大盛，北方诸镇纷纷往附。');
+    }
+  };
+
   S.checkTimers = function (st) {
     const d = st.date;
     const w = st.world;
     const dateNum = d.year * 100 + d.month;
+
+    // 江左出身走南梁自己的史线：北方大事只作为背景，不把六镇剧情塞给南人。
+    if (S.isSouthernOrigin(st)) {
+      S.advanceNorthernBackground(st, dateNum);
+      if (!w.pendingMajor && dateNum >= 52503 && !w.liangNorthTriggered) {
+        w.pendingMajor = 'liang_northern_expedition';
+      } else if (!w.pendingMajor && dateNum >= 52904 && !w.liangChenTriggered) {
+        w.pendingMajor = 'liang_chen_qingzhi';
+      } else if (!w.pendingMajor && dateNum >= 54702 && !w.liangHoujingTriggered) {
+        w.pendingMajor = 'liang_houjing';
+      } else if (!w.pendingMajor && dateNum >= 54809 && !w.liangSiegeTriggered) {
+        w.pendingMajor = 'liang_taicheng';
+      }
+      return;
+    }
+
     // 历史线按真实年月推进，不要求玩家开启自动史线或刷高声望。
     if (!w.rebellionTriggered && !w.pendingMajor && dateNum >= 52404) {
       w.pendingMajor = 'six_garrisons';
@@ -3353,6 +3423,14 @@
   S.isRebelFaction = function (st, factionId) {
     const meta = BW.FACTIONS[factionId];
     return !!(meta && meta.rebel);
+  };
+
+  S.isSouthernOrigin = function (st) {
+    if (!st || !st.player) return false;
+    if (st.player.southernOrigin || st.player.originId === 'jiangnan') return true;
+    const town = BW.CITY_BY_ID?.[st.player.townId];
+    return !!(town && st.player.faction === 'liang'
+      && ['江东', '淮南', '荆襄', '巴蜀'].includes(town.region));
   };
 
   S.isRebelAligned = function (st) {
@@ -3900,6 +3978,10 @@
     st.world.suppression = st.world.suppression || null;
     st.world.factionFallQueue = st.world.factionFallQueue || [];
     st.world.unified = !!st.world.unified;
+    st.world.liangNorthTriggered = !!st.world.liangNorthTriggered;
+    st.world.liangChenTriggered = !!st.world.liangChenTriggered;
+    st.world.liangHoujingTriggered = !!st.world.liangHoujingTriggered;
+    st.world.liangSiegeTriggered = !!st.world.liangSiegeTriggered;
     st.world.erzhuCouncilDone = !!st.world.erzhuCouncilDone;
     st.world.erzhuChoices = st.world.erzhuChoices || {};
     // 修复旧存档里“投了六镇却仍是魏臣”的对齐错误。

@@ -474,6 +474,20 @@ function rebelSetup(st) {
     assert.ok(st.knownCities.includes('jiankang') && st.knownCities.includes('changan'));
   });
 
+  await test('南梁出身走江左史线，不触发六镇剧情', () => {
+    const st = S.newGame({ name: '萧某', townId: 'jiankang', originId: 'jiangnan' });
+    assert.strictEqual(S.isSouthernOrigin(st), true);
+    st.date.year = 525;
+    st.date.month = 3;
+    S.checkTimers(st);
+    assert.strictEqual(st.world.pendingMajor, 'liang_northern_expedition');
+    assert.notStrictEqual(st.world.pendingMajor, 'six_garrisons');
+    assert.strictEqual(D.major(st, 'six_garrisons'), null);
+    const event = D.major(st, 'liang_northern_expedition');
+    assert.ok(event);
+    assert.ok(event.choices.length >= 3);
+  });
+
   await test('投尔朱荣后会被询问河阴、洛阳与六镇处置并影响时间线', async () => {
     const st = newGame();
     st.world.rebellionTriggered = true;
