@@ -1793,11 +1793,17 @@
     w.tension = U.clamp(w.tension + 12, 0, 100);
     w.majorHistory.push('尔朱氏崛起');
     S.activateFaction(st, 'erzhu');
-    const jinyang = S.getCity(st, 'jinyang');
-    if (jinyang) {
-      S.setCityFaction(st, 'jinyang', 'erzhu');
-      jinyang.garrison = Math.max(jinyang.garrison, 18000);
-    }
+    const bossSeats = ['jinyang', 'pingcheng', 'zhongshan', 'shuozhou'];
+    bossSeats.forEach((id) => {
+      const city = S.getCity(st, id);
+      if (!city) return;
+      if (city.faction === 'player' || city.governor === 'player') return;
+      S.setCityFaction(st, id, 'erzhu');
+      city.garrison = Math.max(city.garrison, Math.round(S.maxCityGarrison(city) * 1.25));
+      city.wall = Math.max(city.wall, Math.min(S.maxCityWall(city), 88));
+      city.granary = Math.max(city.granary, 30000);
+      city.morale = U.clamp(city.morale + 12, 0, 100);
+    });
     S.revealCities(st, ['jinyang', 'pingcheng', 'luoyang', 'yecheng', 'zhongshan', 'shuozhou']);
     st.story.stage = Math.max(st.story.stage, 3);
     S.addWorldLog(st, '【晋阳】尔朱荣据晋阳，广招天下豪杰，洛阳侧目。');
