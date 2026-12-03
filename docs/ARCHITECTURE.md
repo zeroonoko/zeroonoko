@@ -55,7 +55,7 @@ index.html
 - 每座城有 `seat`、`commandery`、`commanderyName`、`province`；`S.triggerCommanderySurrender` 在占领治所后把同郡属县直接归入玩家，邻郡城按民心/声望概率选择降玩家或转投邻郡。
 - 属县由 `COUNTY_SEEDS` 在数据层生成，每个属县通过 `COUNTY_ROADS` 连回治所；旧存档由 `S.ensureCityAdministration` 补全行政归属。
 - 全军补甲由 `S.upgradeArmyArmor` 结算，`S.armorUpgradeCost` 按部曲人数与当前披甲计价；多城圣旨由 `S.issueEdicts` 统一扣费、冷却并逐城判定；`S.territoryAdminBonus` 把城市数量转换为每月额外银收；`S.maxFarmOutput`/`S.maxCityWall` 约束城池开发。
-- 军队模型由 `S.armyList` 统一暴露主力与别部；`S.assignDetachmentGeneral` 让各军独立任命主帅；`S.isNearFactionTerritory`/`S.pathWithinFactionReach` 定义本势力控制范围与可走路线；`S.controlsGrainRoute`/`S.canArmyAttack` 限制只能攻击控制范围附近的相邻敌城；攻城通过 `B.openSiege` 保留围城步骤，并通过临时换入别部实现别部独立围城。
+- 军队模型由 `S.armyList` 统一暴露主力与别部；`S.assignDetachmentGeneral` 让各军独立任命主帅；`S.isNearFactionTerritory`/`S.pathWithinFactionReach` 定义本势力控制范围与可走路线；`S.isFactionBorderCity`/`S.canArmyAttack` 允许进攻与本势力边境相邻的城市，但禁止未接壤的远方目标；攻城通过 `B.openSiege` 保留围城步骤，并通过临时换入别部实现别部独立围城。
 - 守军由 `S.maxCityGarrison` 按人口与等级计算，`S.syncCityGarrisons` 在非围城时补足；守军不进入 `S.totalTroops`，不能调出野战。
 - `st.army.siegeGear` 保存攻城器械装备度；`S.upgradeSiegeGear` 提升装备度，`S.siegeGearFactor` 与 `S.surrenderAssessment` 的器械项影响强攻与劝降。
 - 匪患按地区有限计数；`S.isRegionBanditryCleared` 判定清零，`D.buildLocal` 用 `cfg.combat` 过滤柔然游骑、粮道伏击、雪夜袭屯等小规模交战事件，非交战事件不受影响。

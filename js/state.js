@@ -912,14 +912,19 @@
     return { ok: true, city, path };
   };
 
+  S.isFactionBorderCity = function (st, cityId) {
+    const city = S.getCity(st, cityId);
+    if (!city || S.factionControlsCity(st, city.id)) return false;
+    return (BW.ROAD_ADJ[city.id] || []).some((e) => S.factionControlsCity(st, e.to));
+  };
+
   S.controlsGrainRoute = function (st, fromId, toId) {
     const from = S.getCity(st, fromId);
     const to = S.getCity(st, toId);
     if (!from || !to) return false;
     if (!st.knownCities.includes(to.id)) return false;
     if (!S.factionControlsCity(st, from.id)) return false;
-    if (!S.isNearFactionTerritory(st, to.id)) return false;
-    return (BW.ROAD_ADJ[from.id] || []).some((e) => e.to === to.id);
+    return S.isFactionBorderCity(st, to.id);
   };
 
   S.canArmyAttack = function (st, army, city) {
@@ -943,16 +948,16 @@
 
   S.armyAttackTargets = function (st, army) {
     if (!army) return [];
-    return (BW.ROAD_ADJ[army.locationId] || [])
-      .map((e) => S.getCity(st, e.to))
+    return st.cities
       .filter((c) => c && S.canArmyAttack(st, army, c).ok)
       .map((c) => ({
         city: c,
         defense: S.cityDefensePower(c),
         supplyDays: S.citySupplyDays(c),
         power: S.armyFieldPower(st, army),
+        distance: Math.hypot((c.lon || 0) - (S.getCity(st, army.locationId)?.lon || 0), (c.lat || 0) - (S.getCity(st, army.locationId)?.lat || 0)),
       }))
-      .sort((a, b) => a.defense - b.defense);
+      .sort((a, b) => a.defense - b.defense || a.distance - b.distance);
   };
 
   S.resolveArmyAttack = function (st, army, city) {
