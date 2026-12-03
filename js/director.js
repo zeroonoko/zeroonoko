@@ -304,6 +304,7 @@
     {
       key: 'rouran_riders',
       tags: ['战事', '边地'],
+      combat: true,
       when: (st) => atFrontier(st) && recencyOk(st, 'rouran_riders', 35) && !S.getFlag(st, 'no_rouran_riders'),
       weight: (st) => 5.8 + (st.world.tension > 45 ? 1.7 : 0),
       build: (st) => {
@@ -884,6 +885,7 @@
     {
       key: 'supply_cut',
       tags: ['战事', '粮道'],
+      combat: true,
       when: (st) => (st.world.wars.length > 1 || st.world.rebellionTriggered) && (hasTroops(st) || S.territories(st).length) && recencyOk(st, 'supply_cut', 50),
       weight: () => 5.5,
       build: (st) => {
@@ -1200,6 +1202,7 @@
     {
       key: 'winter_supply',
       tags: ['军旅', '冬天'],
+      combat: true,
       when: (st) => hasTroops(st) && S.isWinter(st) && recencyOk(st, 'winter_supply', 60),
       weight: () => 5.5,
       build: (st) => {
@@ -1813,8 +1816,11 @@
   /* ------------------------------------------------------------------ */
   D.buildLocal = function (st, opts = {}) {
     const list = [];
+    const currentCity = S.currentCity(st);
+    const localCombatBlocked = !!(currentCity && S.isRegionBanditryCleared(st, currentCity.region));
     for (const cfg of EVENTS) {
       if (!cfg || !cfg.when) continue;
+      if (localCombatBlocked && cfg.combat) continue;
       let ok = false;
       try { ok = !!cfg.when(st); } catch (e) { ok = false; }
       if (!ok) continue;

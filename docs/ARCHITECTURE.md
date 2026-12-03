@@ -58,6 +58,7 @@ index.html
 - 军队模型由 `S.armyList` 统一暴露主力与别部；`S.assignDetachmentGeneral` 让各军独立任命主帅；`S.controlsGrainRoute`/`S.canArmyAttack` 限制只能攻击粮道相邻敌城；攻城通过 `B.openSiege` 保留围城步骤，并通过临时换入别部实现别部独立围城。
 - 守军由 `S.maxCityGarrison` 按人口与等级计算，`S.syncCityGarrisons` 在非围城时补足；守军不进入 `S.totalTroops`，不能调出野战。
 - `st.army.siegeGear` 保存攻城器械装备度；`S.upgradeSiegeGear` 提升装备度，`S.siegeGearFactor` 与 `S.surrenderAssessment` 的器械项影响强攻与劝降。
+- 匪患按地区有限计数；`S.isRegionBanditryCleared` 判定清零，`D.buildLocal` 用 `cfg.combat` 过滤柔然游骑、粮道伏击、雪夜袭屯等小规模交战事件，非交战事件不受影响。
 - 别部保存在 `st.detachments`，每支有自己的 units/general/location/status；`S.advanceDetachments` 随 `S.advanceDays` 推进，敌城抵达时调用 `S.resolveDetachmentAssault`。
 - 匪患保存在 `world.banditry[region]`，以 total/cleared 计数，清零后不再补充。
 - 世家分族关系保存在 `city.clanRelations`；`S.gentryGrainFactor` 混合分族与总体关系，月结粮税与城中粮产增长都乘此系数。
