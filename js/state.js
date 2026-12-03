@@ -898,11 +898,8 @@
     const city = S.getCity(st, cityId);
     if (!city) return { ok: false, reason: '未知城池。' };
     if (!st.knownCities.includes(cityId)) return { ok: false, reason: '你尚未探明此地。' };
-    if (!opts.allowForeign && !S.factionControlsCity(st, cityId)) {
-      return { ok: false, reason: '只能行军到本势力控制的城池。' };
-    }
     if (!S.isNearFactionTerritory(st, cityId)) {
-      return { ok: false, reason: '只能前往本势力控制的邻近城池附近。' };
+      return { ok: false, reason: '只能行军到本势力控制城池，或与其驿道相邻的城池。' };
     }
     const path = S.findPath(st, st.locationId, cityId);
     if (!path) return { ok: false, reason: '没有一条可走的驿道。' };
@@ -943,13 +940,20 @@
       if (!(army.units || []).some((u) => u.size > 0)) reasons.push('这支军队已无兵');
       const from = S.getCity(st, army.locationId);
       if (!from) reasons.push('军队没有驻地');
-      else if (from.faction !== st.player.faction && from.governor !== 'player') reasons.push('驻地不在你治下');
+      else if (from.faction !== st.player.faction && from.governor !== 'player' && from.id !== city?.id) {
+        reasons.push('军队既不在本势力治下，也不在目标城下');
+      }
     }
     if (!city) reasons.push('没有这座城');
     else {
       if (!st.knownCities.includes(city.id)) reasons.push('尚未探明此城');
       if (city.faction === st.player.faction || city.governor === 'player') reasons.push('这是你自己的城池');
-      if (army && !S.controlsGrainRoute(st, army.locationId, city.id)) reasons.push('目标不在本势力控制的邻近范围内，不能进攻');
+      if (army && army.locationId === city.id) {
+        // 已行军到城下，可以直接攻城。
+        if (!S.isFactionBorderCity(st, city.id)) reasons.push('此处不在本势力边境');
+      } else if (army && !S.controlsGrainRoute(st, army.locationId, city.id)) {
+        reasons.push('目标不在本势力控制的邻近范围内，不能进攻');
+      }
     }
     return { ok: reasons.length === 0, reasons };
   };
