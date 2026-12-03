@@ -319,6 +319,23 @@ function rebelSetup(st) {
     assert.ok(S.armorDefenseMultiplier(80) > S.armorDefenseMultiplier(20));
   });
 
+  await test('辖区匪患肃清后不再刷新小规模交战任务', () => {
+    const st = newGame();
+    const region = S.currentCity(st).region;
+    const info = S.banditInfo(st, region);
+    assert.ok(info.total > 0);
+    while (S.banditInfo(st, region).remaining > 0) {
+      const r = S.clearBandit(st, region);
+      assert.strictEqual(r.ok, true, r.reason);
+    }
+    assert.strictEqual(S.isRegionBanditryCleared(st, region), true);
+    const combatKeys = new Set(['rouran_riders', 'supply_cut', 'winter_supply']);
+    for (let i = 0; i < 40; i++) {
+      const ev = D.buildLocal(st, { reason: 'wait' });
+      if (ev) assert.strictEqual(combatKeys.has(ev.key), false, `不应再刷新 ${ev.key}`);
+    }
+  });
+
   await test('守军按人口绑定，不能当作野战军调出', () => {
     const st = newGame();
     const city = S.getCity(st, 'luoyang');

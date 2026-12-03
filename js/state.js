@@ -487,13 +487,24 @@
     };
   };
 
+  S.isRegionBanditryCleared = function (st, region) {
+    if (!region) return false;
+    const info = S.banditInfo(st, region);
+    return info.total > 0 && info.remaining <= 0;
+  };
+
   S.clearBandit = function (st, region) {
     const info = st.world?.banditry?.[region];
     if (!info) return { ok: false, reason: '此地没有匪患记录。' };
     const remaining = Math.max(0, (info.total || 0) - (info.cleared || 0));
     if (remaining <= 0) return { ok: false, reason: '此地匪患已清，不会再生。' };
     info.cleared = Math.min(info.total, (info.cleared || 0) + 1);
-    return { ok: true, remaining: info.total - info.cleared, info };
+    const after = info.total - info.cleared;
+    if (after === 0) {
+      S.addLog(st, `【肃清】${region}匪患已尽，辖内不再刷新小规模交战任务。`, 'milestone');
+      S.addWorldLog(st, `【治安】${region}匪寨尽平，行旅暂安。`);
+    }
+    return { ok: true, remaining: after, info };
   };
 
   const GENERAL_SURNAMES = ['高', '贺拔', '侯', '段', '斛律', '王', '李', '萧', '陈', '周', '韦', '裴', '沈', '顾', '陆', '张', '杨', '独孤', '宇文', '于', '元', '崔', '郑', '卢', '窦', '刘', '尉'];
