@@ -17,6 +17,75 @@
   };
   UI.activeTab = 'army';
   UI.selectedCityId = null;
+
+  UI.BUTTON_TIPS = {
+    'btn-new-game': ['落子入局', '从新角色、新出身开始一局游戏。'],
+    'btn-continue': ['续读旧卷', '读取主存档，从上次落笔处继续。'],
+    'btn-archives': ['读取档案', '打开主存档、自动备份与三个手动档案槽。'],
+    'btn-title-help': ['玩法与史鉴', '查看玩法、历史背景与快捷键。'],
+    'btn-create-back': ['返回', '回到标题页，暂不创建角色。'],
+    'btn-start-game': ['落子入局', '以当前姓名、出身与起家地开始自由沙盒。'],
+    'btn-start-history': ['循史入局', '开始一局并让时间与历史大事自动推进。'],
+    'btn-auto': ['史线', '打开或关闭自动时间推进；遇事会自动暂停。'],
+    'auto-pause': ['暂停/继续', '暂停或恢复自动时间推进。'],
+    'btn-save': ['存档', '把当前进度写入主存档。'],
+    'btn-load': ['读取档案', '读取主存档、自动备份或手动档案槽。'],
+    'btn-settings': ['设置', '调整自动战斗、叙事模式、字号与动效。'],
+    'btn-codex': ['史鉴', '翻看历史背景、人物与已发生的大事。'],
+    'btn-character': ['人物志', '查看人物属性、志向与经历。'],
+    'side-toggle': ['军府面板', '展开或收起右侧军府面板。'],
+    'map-zoom-in': ['放大舆图', '放大当前舆图。'],
+    'map-zoom-out': ['缩小舆图', '缩小当前舆图。'],
+    'map-fit': ['总览舆图', '把全部已知城池重新纳入视野。'],
+    'toggle-routes': ['显示粮道', '显示或隐藏粮道与驿路。'],
+    'toggle-labels': ['显示城名', '显示或隐藏城池名称标签。'],
+    'toggle-factions': ['显示势力', '显示或隐藏势力范围与光晕。'],
+    'btn-help': ['如何游玩', '打开玩法说明。'],
+    'open-recruit': ['募兵', '花费银钱与粮草招募新部曲；人数可自定。'],
+    'open-reward': ['发赏', '花费银钱犒赏部曲，提高忠心与士气。'],
+    'open-generals': ['将府', '查看、招募并任命主力与别部将领。'],
+    'split-army': ['分兵', '从主力中分出一支别部，可单独调遣。'],
+    'open-court': ['朝堂', '进入朝堂：投效、进言、行贿、求官与自立。'],
+    'upgrade-siege-gear': ['攻城器械', '提高攻城器械装备度，增强强攻与劝降。'],
+    'bulk-armor': ['全军补甲', '花费银钱为全军提高披甲率。'],
+    'det-general': ['别部将领', '为这支别部任命正式将领或改由代领统带。'],
+    'dispatch-detachment': ['调遣别部', '把别部派往其他城池或敌城。'],
+    'assign-city-general': ['任命城守', '自立后可任命一名麾下将领管理此城。'],
+    'open-grain-market': ['城中粮市', '买卖粮秣，改变城中仓廪与军仓。'],
+    'pacify-bandits': ['出兵剿匪', '清剿本地区匪寨，会消耗兵力并有战损。'],
+    'travel-city': ['行军至此', '率部前往目标城池，消耗时间与粮秣。'],
+    'open-siege': ['出兵攻城', '进入围城，可选择围困、断粮、强攻、水攻或劝降。'],
+    'focus-city': ['定位城池', '在舆图上把镜头移到这座城。'],
+    'open-city-tab': ['查看城邑', '切换右侧面板，查看此城详情。'],
+    'tab-army': ['查看部曲', '切换到军府面板，查看军队与将领。'],
+    'declare-independent': ['据城自立', '脱离当前主上，以自己的旗号独立。'],
+    'claim-kingdom': ['称王', '占据足够城池后建立王国。'],
+    'claim-empire': ['称帝', '占据旧都或州治后建立帝业。'],
+    'install-puppet': ['奉迎天子', '占据旧都后奉立傀儡皇帝，以朝廷名义号令旧臣。'],
+    'issue-edict': ['下圣旨', '以傀儡皇帝名义对多座城池下诏，可收复或逼反守将。'],
+    'seek-aid': ['遣使求援', '独立势力以钱粮遣使，借兵、借粮或请人牵制敌军。'],
+    'join-lord': ['投效', '投效该势力，获得官职、部曲与朝堂身份。'],
+    'open-suppression': ['平叛', '打开平叛军务面板，查看目标与进度。'],
+    'request-suppression': ['请缨平叛', '向魏廷或梁廷请求平叛诏书、别部与开拔银粮。'],
+    'suppression-cycle': ['换目标', '在可进剿的贼城之间切换目标。'],
+    'suppression-attack': ['进剿', '对选中的贼城发动进攻。'],
+    'world-codex': ['翻看史鉴', '打开历史与大事记录。'],
+    'leave-lord': ['辞官去职', '辞去当前官职，恢复无主身份。'],
+    'request-aid': ['求援', '向其他势力请求援军、粮草或牵制敌军。'],
+    'close-city': ['收起城邑', '关闭当前城邑面板。'],
+    'city-action': ['施政', '在当前城池执行征粮、屯田、修城、赈济、括户或礼聘世家。'],
+    'levy': ['征粮', '从城中军仓支取粮秣，会损耗民心与世家关系。'],
+    'farm': ['屯田', '开垦荒田、修渠引水，永久提高此城粮产。'],
+    'wall': ['修城', '加固城垣、疏浚城濠，提高守城能力。'],
+    'relief': ['赈济', '开仓济民，收拢人心。'],
+    'census': ['括户', '清查世家隐户，增加青壮与赋税，但会触怒大族。'],
+    'gentry': ['礼聘世家', '宴请城中大族，缓和关系，稳固统治。'],
+    'open-modal-close': ['关闭', '关闭当前弹层，不执行操作。'],
+  };
+
+  UI._tipEl = null;
+  UI._tipTimer = 0;
+  UI._tipButton = null;
   UI.eventOpen = false;
   UI._modalState = null;
   UI._lastCharSig = '';
@@ -151,6 +220,7 @@
     }
     UI.fillTitle();
     UI.bindCore();
+    UI.installButtonTips();
     const hasSave = S.hasSave();
     byId('btn-continue').hidden = !hasSave;
     byId('btn-save')?.setAttribute('disabled', '');
@@ -929,6 +999,132 @@
         if (id === 'leave-lord') { UI.confirmLeaveLord(st); return; }
       });
     });
+  };
+
+  UI.tipData = function (btn) {
+    if (!btn) return { title: '按钮', desc: '点击执行此操作。' };
+    const action = btn.dataset.sideAction || btn.dataset.action || '';
+    const cityAction = btn.dataset.actionId || '';
+    const tab = btn.dataset.tab || '';
+    const id = btn.id || '';
+    let entry = null;
+    if (action === 'city-action' && UI.BUTTON_TIPS[cityAction]) entry = UI.BUTTON_TIPS[cityAction];
+    else if (action && UI.BUTTON_TIPS[action]) entry = UI.BUTTON_TIPS[action];
+    else if (id && UI.BUTTON_TIPS[id]) entry = UI.BUTTON_TIPS[id];
+    else if (tab) {
+      const tabs = {
+        army: ['军府', '查看部曲、将领、募兵、补甲、分兵与粮饷。'],
+        city: ['城邑', '查看当前城池的人口、守军、粮草、世家与施政。'],
+        territory: ['领地', '查看治下城池、资源与地方治理。'],
+        suppress: ['平叛', '查看平叛军务、目标与进度。'],
+        court: ['朝堂', '处理投效、朝议、恩宠、猜疑与自立。'],
+        world: ['天下', '查看势力排名、军阀、战争与世界纪事。'],
+      };
+      if (tabs[tab]) entry = tabs[tab];
+    }
+    if (entry) return { title: entry[0], desc: entry[1] };
+    if (btn.dataset.siege) return { title: '围城操作', desc: '执行这项围城决策；不同选择消耗不同时间与兵力。' };
+    if (btn.dataset.move) return { title: '战法', desc: '在手动战阵中执行此战法。' };
+    if (btn.dataset.modalClose != null) return { title: '关闭', desc: '关闭当前弹层，不执行操作。' };
+    if (btn.dataset.helpCodex) return { title: '翻看史鉴', desc: '跳到历史背景与史册。' };
+    if (btn.dataset.helpGame) return { title: '回到玩法', desc: '回到玩法说明。' };
+    const label = (btn.getAttribute('aria-label') || btn.title || btn.textContent || '')
+      .replace(/\s+/g, ' ').trim().slice(0, 28);
+    return {
+      title: label || '此按钮',
+      desc: btn.disabled
+        ? '当前不可用；满足条件后才能执行。'
+        : '点击执行这个操作。',
+    };
+  };
+
+  UI.tipText = function (btn) {
+    const t = UI.tipData(btn);
+    return `${t.title}：${t.desc}`;
+  };
+
+  UI.decorateButtons = function (root = document) {
+    if (!root?.querySelectorAll) return;
+    root.querySelectorAll('button').forEach((btn) => {
+      if (!btn.title) btn.title = UI.tipText(btn);
+    });
+  };
+
+  UI.installButtonTips = function () {
+    if (UI._tipInstalled) return;
+    UI._tipInstalled = true;
+    let tip = document.getElementById('ui-tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'ui-tip';
+      tip.className = 'ui-tip';
+      tip.setAttribute('role', 'tooltip');
+      document.body.appendChild(tip);
+    }
+    UI._tipEl = tip;
+    const hide = () => {
+      window.clearTimeout(UI._tipTimer);
+      UI._tipButton = null;
+      tip.classList.remove('show');
+    };
+    const show = (btn) => {
+      const t = UI.tipData(btn);
+      tip.textContent = `${t.title}：${t.desc}`;
+      const rect = btn.getBoundingClientRect();
+      tip.classList.add('show');
+      const tw = tip.offsetWidth;
+      const th = tip.offsetHeight;
+      let left = U.clamp(rect.left + rect.width / 2 - tw / 2, 10, window.innerWidth - tw - 10);
+      let top = rect.top - th - 10;
+      if (top < 10) top = rect.bottom + 10;
+      tip.style.left = `${left}px`;
+      tip.style.top = `${Math.round(top)}px`;
+    };
+    document.addEventListener('pointerover', (e) => {
+      if (e.pointerType === 'touch') return;
+      const btn = e.target.closest?.('button');
+      if (!btn) { hide(); return; }
+      if (btn === UI._tipButton) return;
+      UI._tipButton = btn;
+      window.clearTimeout(UI._tipTimer);
+      UI._tipTimer = window.setTimeout(() => {
+        if (UI._tipButton === btn && btn.isConnected) show(btn);
+      }, 120);
+    });
+    document.addEventListener('pointerout', (e) => {
+      const btn = e.target.closest?.('button');
+      if (!btn) return;
+      if (e.relatedTarget && btn.contains(e.relatedTarget)) return;
+      hide();
+    });
+    document.addEventListener('focusin', (e) => {
+      const btn = e.target.closest?.('button');
+      if (btn) {
+        UI._tipButton = btn;
+        show(btn);
+      }
+    });
+    document.addEventListener('focusout', hide);
+    document.addEventListener('pointerdown', hide);
+    window.addEventListener('scroll', hide, { passive: true });
+    window.addEventListener('resize', hide);
+    UI.decorateButtons(document);
+    if (window.MutationObserver) {
+      const observer = new MutationObserver((records) => {
+        records.forEach((rec) => {
+          rec.addedNodes.forEach((node) => {
+            if (node.nodeType !== 1 || node.id === 'ui-tip') return;
+            if (node.tagName === 'BUTTON') {
+              if (!node.title) node.title = UI.tipText(node);
+            } else {
+              UI.decorateButtons(node);
+            }
+          });
+        });
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      UI._tipObserver = observer;
+    }
   };
 
   UI.armyTabHTML = function (st) {
@@ -3416,7 +3612,7 @@
           </div>
           <p class="settings-note">存档保存在本机，不上传。重开一局会删除当前存档。</p>
         </div>
-        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.46</div>`,
+        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.47</div>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-setting-apply="1">保存设置</button></div>',
       onMount: (layer) => {
         let mode = s.aiMode;
@@ -3509,7 +3705,7 @@
           <section><span class="help-num">十四</span><h4>存档与档案</h4><p>顶栏“存”写入主存档，顶栏“档”打开读取档案，可读取主存档、上一份自动备份和三个手动档案槽。手动槽可以随时保存/读取/删除；还可把当前进度导出为文本档案，或导入旧档案文件继续。读取档案会覆盖当前进度，请先确认。</p></section>
           <section><span class="help-num">二</span><h4>粮、钱、忠心</h4><p>每月自动发军饷、吃军粮。缺饷会掉忠心与士气；忠心低到一定程度，部曲会在夜里逃散或哗变。所在城池可入粮市：按当月市价买粮或卖粮，买卖会改变城中仓廪与守军可支天数。行商时可自定随行人数：人多降风险，但每人要付工钱。每个地区的匪寨有固定股数，剿尽后不会无限再生；剿匪需要部曲与时间。整编俘虏会得到一队低忠心的兵，打散则更稳但少人。</p></section>
           <section><span class="help-num">三</span><h4>投主与猜疑</h4><p>投效一方可得官职与初始部曲，参与朝堂。在任时不能再投他人；辞官去职后可重新择主，但自立之后便不再以臣属身份投人。军功、兵权与自立倾向都会让主上猜疑。上策不一定是继续立功，行贿、表忠、献城、或者先下手为强，都能活命。独立势力没有主上可请援，可在朝堂或天下页遣使求援：礼银七十两、粮四十石，可借兵、借粮或请对方牵制敌军；关系、声望与共同敌人决定成算，每六十日一次。出征前记得在将府任命主将：你战死后，主将会接掌旗号、部曲与势力继续游戏；没有主将才会真正终局。</p></section>
-          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战斗默认由电脑自动结算，设置中可关闭转入手动战阵；手动战法有突击、齐射、固守、诈败、鼓阵、死战和招降。披甲率对攻防的增益已放大，高披甲部曲在野战与强攻中更占优势。其他势力战力、城防与野战属性均高于旧版，敌军主动进攻也更频繁；剿匪有实际战损，不能再指望零伤亡清寨。攻城中普通守将不会轻易开城，只有守将被上面猜忌或城中粮尽时，劝降才有高成算；收买与内应可以制造猜忌。独立势力被围时，可按府库钱粮募兵；可募兵数大于围城敌军时，敌军会自行退去。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。主力与别部可在不同城池驻军、各设主帅；出击时选择具体军队，可以进攻与本势力边境相邻的地方城市。攻城保留围城步骤，器械装备度越高，强攻越容易。向尚未交战的势力宣战，须先得本势力认可：有主上时需恩宠至少 10、军功至少 6，并耗恩宠 4、增猜疑 1；无主自立则自行决断。宣战后，敌方会逐月主动进攻你的边境城池：你在城中会转入守城战，不在城中则可能失守。</p></section>
+          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>所有按钮悬停或用键盘聚焦时都会显示用途说明；禁用按钮会额外说明为什么当前不可用。战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战斗默认由电脑自动结算，设置中可关闭转入手动战阵；手动战法有突击、齐射、固守、诈败、鼓阵、死战和招降。披甲率对攻防的增益已放大，高披甲部曲在野战与强攻中更占优势。其他势力战力、城防与野战属性均高于旧版，敌军主动进攻也更频繁；剿匪有实际战损，不能再指望零伤亡清寨。攻城中普通守将不会轻易开城，只有守将被上面猜忌或城中粮尽时，劝降才有高成算；收买与内应可以制造猜忌。独立势力被围时，可按府库钱粮募兵；可募兵数大于围城敌军时，敌军会自行退去。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。主力与别部可在不同城池驻军、各设主帅；出击时选择具体军队，可以进攻与本势力边境相邻的地方城市。攻城保留围城步骤，器械装备度越高，强攻越容易。向尚未交战的势力宣战，须先得本势力认可：有主上时需恩宠至少 10、军功至少 6，并耗恩宠 4、增猜疑 1；无主自立则自行决断。宣战后，敌方会逐月主动进攻你的边境城池：你在城中会转入守城战，不在城中则可能失守。</p></section>
           <section><span class="help-num">五</span><h4>各军、边境与攻城</h4><p>主力与别部可以在不同城池驻军；每支别部都能单独任命将领，未设正式将领时由代领统带，主力主帅不会被调走。每座城都有所属小军阀与镇守将领；自立后可在城邑页任命麾下将领为城守。势力治所被攻破且主帅未突围时，麾下军阀会各自独立。可以进攻与本势力边境相邻的地方城市，不必是军队当前驻地旁边；全图已可见，出击面板会直接列出南梁的汉中、合肥、钟离、随郡、江陵、广陵与成都等边境目标。也可以先行军到本势力邻接的他势力城池，抵达后就地攻城。行商与行军可以抵达本势力控制城池或与其一驿相邻的他势力城池，但路线不能借道深入未接壤的远方。抵达敌城后可就地攻城。攻城保留围城步骤，可围困、断粮、强攻、水攻或劝降；攻城器械装备度越高，强攻时守军城防优势越低，劝降也更容易。</p></section>
           <section><span class="help-num">六</span><h4>劝降与许诺</h4><p>劝降看兵力对比、守军士气、存粮、势力大小、你的声望、许诺的赏赐与诈术。许了重赏却不兑现，天下人会记住；诈降一旦被识破，守军反而同仇敌忾。</p></section>
           <section><span class="help-num">七</span><h4>水攻与天时</h4><p>只有临水、低洼、正值汛期或暴雨的城池才能水攻。先筑堰蓄水，再决堤灌城；城墙、仓廪、士气与人口都会受损。水攻不分军民，也会让你失去民心。</p></section>
