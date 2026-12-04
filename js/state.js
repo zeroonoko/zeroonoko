@@ -2049,33 +2049,41 @@
     if (!faction || !faction.active || factionId === 'player') return [];
     const cities = S.factionCities(st, factionId);
     if (!cities.length) return [];
-    if (!Array.isArray(faction.warlords) || !faction.warlords.length) {
-      const count = U.clamp(1 + Math.floor(cities.length / 4), 1, 3);
+    const groups = new Map();
+    cities.forEach((city) => {
+      const province = city.province || city.region || '边地';
+      if (!groups.has(province)) groups.set(province, []);
+      groups.get(province).push(city);
+    });
+    const provinces = [...groups.keys()];
+    const sameProvinces = Array.isArray(faction.warlords)
+      && faction.warlords.length === provinces.length
+      && faction.warlords.every((w) => w.province && groups.has(w.province));
+    if (!sameProvinces) {
       const used = new Set();
-      faction.warlords = [];
-      for (let i = 0; i < count; i++) {
-        const sample = cities[Math.floor((i * cities.length) / count)] || cities[0];
+      faction.warlords = provinces.map((province, i) => {
+        const sample = groups.get(province)[0];
         const commander = S.cityCommander(st, sample);
         let name = commander?.name || `部帅${i + 1}`;
         if (used.has(name)) name = `${name}${i + 1}`;
         used.add(name);
-        faction.warlords.push({
+        return {
           id: `warlord_${factionId}_${i + 1}`,
           name,
-          title: count > 1 ? '小军阀' : '部帅',
+          title: `${province}军阀`,
+          province,
           factionId,
           color: faction.color,
           cities: [],
-        });
-      }
+        };
+      });
     }
-    const valid = new Set(faction.warlords.map((w) => w.id));
-    cities.forEach((city, i) => {
+    const byProvince = new Map(faction.warlords.map((w) => [w.province, w]));
+    cities.forEach((city) => {
       S.cityCommander(st, city);
-      if (!city.warlordId || !valid.has(city.warlordId)) {
-        const w = faction.warlords[i % faction.warlords.length];
-        city.warlordId = w.id;
-      }
+      const province = city.province || city.region || '边地';
+      const w = byProvince.get(province) || faction.warlords[0];
+      city.warlordId = w ? w.id : null;
     });
     faction.warlords.forEach((w) => {
       w.cities = cities.filter((c) => c.warlordId === w.id).map((c) => c.id);
@@ -2166,30 +2174,53 @@
     const old = S.faction(st, oldFactionId);
     if (!old || oldFactionId === 'player') return [];
     if (oldFactionId === 'erzhu' && st.world.erzhuSplit) return [];
+    if (old.successorWarlord) return [];
     const remaining = st.cities.filter((c) => c.faction === oldFactionId && c.governor !== 'player');
     const warlords = S.ensureFactionWarlords(st, oldFactionId);
-    const created = [];
-    (warlords || []).forEach((w, idx) => {
+    // 以州为基本单位：只让最大的几个州成为独立军府，其余州并入最近的军府，
+    // 避免洛阳一失守就裂出十几个一城小国。
+    const groups = (warlords || []).map((w) => {
       const cities = st.cities.filter((c) => c.faction === oldFactionId
         && c.warlordId === w.id && c.governor !== 'player');
+      const cx = U.avg(cities, (c) => c.lon || 0);
+      const cy = U.avg(cities, (c) => c.lat || 0);
+      return { w, cities, cx, cy };
+    }).filter((g) => g.cities.length);
+    groups.sort((a, b) => b.cities.length - a.cities.length
+      || (b.w.cities?.length || 0) - (a.w.cities?.length || 0));
+    const selected = groups.slice(0, 3).map((g) => ({ ...g, cities: [...g.cities] }));
+    groups.slice(3).forEach((g) => {
+      let best = selected[0];
+      let bestDist = Infinity;
+      selected.forEach((s) => {
+        const d = Math.hypot((s.cx || 0) - (g.cx || 0), (s.cy || 0) - (g.cy || 0));
+        if (d < bestDist) { bestDist = d; best = s; }
+      });
+      if (best) best.cities.push(...g.cities);
+    });
+    const created = [];
+    selected.forEach((group, idx) => {
+      const w = group.w;
+      const cities = group.cities;
       if (!cities.length) return;
       const id = `warlord_${oldFactionId}_${idx + 1}`;
       if (st.factions[id] && st.factions[id].active) return;
       const f = {
         id,
-        name: `${w.name}部`,
-        short: w.name.slice(0, 2),
-        seal: w.name.slice(0, 1),
+        name: `${w.province || '边地'}军`,
+        short: (w.province || w.name).slice(0, 2),
+        seal: (w.province || w.name).slice(0, 1),
         color: old.color || '#8a6a45',
         deep: old.deep || '#4d3a27',
         capital: cities[0].id,
         ruler: w.name,
         liege: w.name,
-        court: `${w.name}军府`,
-        desc: `${old.name}治所失守后，${w.name}收拢旧部，据城自立。`,
-        starter: '旧部',
+        court: `${w.province || '边地'}军府`,
+        desc: `${old.name}治所失守后，${w.name}以${w.province || '边地'}为核心，收拢附近州部自立。`,
+        starter: '州部旧军',
         culture: old.culture || 'wei',
         rebel: !!old.rebel,
+        successorWarlord: true,
         active: true,
         hidden: false,
         warlords: [],
@@ -2220,6 +2251,7 @@
     if (!city || !oldFactionId || oldFactionId === newFactionId || oldFactionId === 'player') return null;
     const old = S.faction(st, oldFactionId);
     if (!old || !old.active || old.seatFallenDay != null) return null;
+    if (old.successorWarlord) return null;
     if (!S.isFactionSeat(st, city, oldFactionId)) return null;
     old.seatFallenDay = S.dayIndex(st);
     const commander = S.cityCommander(st, city);

@@ -927,6 +927,61 @@ function rebelSetup(st) {
     assert.ok(st.world.activeFactions.some((id) => id.startsWith('warlord_test_league_')));
   });
 
+  await test('治所失守按州分裂，不再按散城乱立', () => {
+    const st = newGame();
+    st.factions.province_league = {
+      id: 'province_league', name: '州部军', short: '州', seal: '州', color: '#74614a',
+      deep: '#3d3124', capital: 'fuming', ruler: '州帅', liege: '州帅',
+      court: '州部军府', active: true, hidden: false, culture: 'wei',
+      join: { rank: 1, troops: 100, silver: 10, grain: 10, title: '队主', minFame: 0 },
+    };
+    ['fuming', 'rouxuan'].forEach((id) => {
+      const c = S.getCity(st, id);
+      c.faction = 'province_league';
+      c.governor = null;
+    });
+    const warlords = S.factionWarlords(st, 'province_league');
+    assert.strictEqual(warlords.length, 1);
+    assert.strictEqual(warlords[0].province, '朔漠');
+    const oldChance = BW.Utils.chance;
+    BW.Utils.chance = () => false;
+    let created = [];
+    try {
+      S.checkFactionSeatFall(st, S.getCity(st, 'fuming'), 'province_league', 'player');
+      created = st.world.activeFactions.filter((id) => id.startsWith('warlord_province_league_'));
+    } finally {
+      BW.Utils.chance = oldChance;
+    }
+    assert.strictEqual(created.length, 1);
+    const faction = S.faction(st, created[0]);
+    assert.ok(faction.name.includes('朔漠'));
+  });
+
+  await test('治所分裂最多保留三个州级军府', () => {
+    const st = newGame();
+    st.factions.too_many = {
+      id: 'too_many', name: '多州军', short: '多', seal: '多', color: '#6d5a45',
+      deep: '#3d3024', capital: 'woye', ruler: '多州帅', liege: '多州帅',
+      court: '多州军府', active: true, hidden: false, culture: 'wei',
+      join: { rank: 1, troops: 100, silver: 10, grain: 10, title: '队主', minFame: 0 },
+    };
+    ['woye', 'fuming', 'youzhou', 'luoyang', 'changan'].forEach((id) => {
+      const c = S.getCity(st, id);
+      c.faction = 'too_many';
+      c.governor = null;
+    });
+    const oldChance = BW.Utils.chance;
+    BW.Utils.chance = () => false;
+    try {
+      S.checkFactionSeatFall(st, S.getCity(st, 'woye'), 'too_many', 'player');
+    } finally {
+      BW.Utils.chance = oldChance;
+    }
+    const successors = st.world.activeFactions.filter((id) => id.startsWith('warlord_too_many_'));
+    assert.ok(successors.length >= 1);
+    assert.ok(successors.length <= 3);
+  });
+
   await test('自立后可以任命将领管理城市', () => {
     const st = newGame();
     st.player.faction = 'player';

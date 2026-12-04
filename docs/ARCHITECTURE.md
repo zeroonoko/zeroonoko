@@ -71,7 +71,7 @@ index.html
 - `S.isSouthernOrigin` 判定江左出身；`S.checkTimers` 为其改排 `liang_northern_expedition`、`liang_chen_qingzhi`、`liang_houjing`、`liang_taicheng` 四段南梁主剧情，并用 `S.advanceNorthernBackground` 只推进北方背景；`D.major` 对江左角色屏蔽六镇/关陇/河北/尔朱主事件。
 - 北朝后期由 `S.ensureNorthernFactions` 建立东魏、西魏、北齐、北周四套势力模板；`S.splitNorthernWei` 按城位置分治，`S.foundNorthernQi`/`S.foundNorthernZhou`/`S.unifyNorthernDynasties` 完成代魏、灭齐与国灭入队。`S.checkTimers` 依次排入 `northern_split`、沙苑、邙山、玉壁、齐代魏、周代魏与周灭齐。
 - `S.cityCommander` 为每座敌城生成守将与“上面猜忌”值；`S.surrenderAssessment` 普通状态把劝降压到约 2%–38%，守将猜忌 ≥60 或粮尽才提高到 76% 以上。`S.armorAttackMultiplier`/`S.armorDefenseMultiplier` 与 `S.playerFieldPower` 同步放大披甲权重。
-- `S.ensureFactionWarlords` 为势力建立小军阀并把每座城挂到军阀与守将；`S.checkFactionSeatFall` 在治所失守且未突围时调用 `S.splitFactionWarlords`，旧部各立新势力。`S.assignCityGovernor` 允许自立玩家把将领任命为城守，城邑页与天下页分别显示守将与军阀排名。
+- `S.ensureFactionWarlords` 以 `city.province` 为州单位建立军阀并把每座城挂到军阀与守将；`S.checkFactionSeatFall` 在治所失守且未突围时调用 `S.splitFactionWarlords`。后者只保留最大的三个州级军府，其余州部按经纬度并入最近军府，并给新军府打 `successorWarlord` 标记以避免二次无限碎裂。`S.assignCityGovernor` 允许自立玩家把将领任命为城守，城邑页与天下页分别显示守将与军阀排名。
 - `map.js` 按 `REGION_COLORS` 绘制地域色层与纹理，山脉加入暖色山脊/雪线，河流使用青蓝渐变，势力光晕、边界与道路提高色彩层次；所有绘制保持在 Canvas 单帧内完成。
 - `UI.installButtonTips` 用事件委托为所有按钮显示 `#ui-tip` 说明浮层，`UI.tipData` 按 `data-side-action`/`data-tab`/`id` 等取 `UI.BUTTON_TIPS`，无配置时从按钮名、`title`、`aria-label` 和禁用状态兜底；MutationObserver 覆盖动态弹层按钮。
 - `S.revealAllCities` 在初始化和迁移时揭示全图；`S.checkTimers` 按年月自动排入六镇、关陇、河北与尔朱荣大事件；尔朱荣军议链 `erzhu_council → erzhu_capital → erzhu_talent` 将军议选择写入 `world.erzhuChoices`，并影响势力战力、洛阳归属与三派分化。
