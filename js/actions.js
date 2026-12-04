@@ -663,6 +663,7 @@
   A.cityActions = function (st, city) {
     const governed = A.isGoverned(st, city);
     const cityHere = st.locationId === city.id;
+    const tuntianCount = city.tuntianCount || 0;
     return [
       {
         id: 'levy', seal: '征', label: '征粮', days: 4,
@@ -672,9 +673,14 @@
       },
       {
         id: 'farm', seal: '屯', label: '屯田', days: 8,
-        desc: '开垦荒田、修渠引水，永久提高此城粮产。',
-        enabled: governed && cityHere && st.resources.silver >= 45 && city.grainOutput < S.maxFarmOutput(city),
-        reason: !governed ? '此城不在你治下' : !cityHere ? '须在此城' : st.resources.silver < 45 ? '需银 45 两' : `田亩已至上田上限（${U.fmtNum(S.maxFarmOutput(city))} 石/月）`,
+        desc: `开垦荒田、修渠引水，永久提高此城粮产（本城 ${tuntianCount}/5 次）。`,
+        enabled: governed && cityHere && st.resources.silver >= 45
+          && city.grainOutput < S.maxFarmOutput(city) && tuntianCount < 5,
+        reason: !governed ? '此城不在你治下'
+          : !cityHere ? '须在此城'
+            : tuntianCount >= 5 ? '此城屯田已达五次上限'
+              : st.resources.silver < 45 ? '需银 45 两'
+                : `田亩已至上田上限（${U.fmtNum(S.maxFarmOutput(city))} 石/月）`,
       },
       {
         id: 'wall', seal: '城', label: '修城', days: 9,
@@ -730,20 +736,22 @@
         break;
       }
       case 'farm': {
+        if ((city.tuntianCount || 0) >= 5) return BW.UI.toast('此城屯田已达五次上限。', 'warn');
         if (st.resources.silver < 45) return BW.UI.toast('需银 45 两。', 'warn');
         st.resources.silver -= 45;
         st.stats.moneySpent += 45;
+        city.tuntianCount = (city.tuntianCount || 0) + 1;
         const cap = S.maxFarmOutput(city);
         const gain = Math.max(0, Math.min(cap - city.grainOutput, Math.max(80, Math.round(city.grainOutput * 0.04))));
         city.grainOutput = Math.min(cap, city.grainOutput + gain);
         city.support = U.clamp(city.support + 3, 0, 100);
         S.adjustGentryRelation(st, city, 2);
         days = 8;
-        S.addLog(st, `【屯田】${city.name}新辟田亩，月产 +${gain} 石（上限 ${U.fmtNum(cap)}）。`, 'city');
+        S.addLog(st, `【屯田】${city.name}新辟田亩，月产 +${gain} 石（${city.tuntianCount}/5 次，上限 ${U.fmtNum(cap)}）。`, 'city');
         result = {
           seal: '屯', title: '开渠',
           text: `你征发民夫，在城外开挖沟渠。泥水没过脚踝，有人唱起河西旧调。八日后，渠成，荒田里第一次灌满了水。`,
-          lines: [`粮产 +${gain} 石/月 · 上限 ${U.fmtNum(cap)}`, '民心 +3', '耗银 45 两'],
+          lines: [`粮产 +${gain} 石/月 · 上限 ${U.fmtNum(cap)}`, `本城屯田 ${city.tuntianCount}/5 次`, '民心 +3', '耗银 45 两'],
         };
         break;
       }

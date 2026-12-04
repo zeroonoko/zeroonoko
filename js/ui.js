@@ -51,6 +51,7 @@
     'det-general': ['别部将领', '为这支别部任命正式将领或改由代领统带。'],
     'dispatch-detachment': ['调遣别部', '把别部派往其他城池或敌城。'],
     'assign-city-general': ['任命城守', '自立后可任命一名麾下将领管理此城。'],
+    'buy-city': ['购城', '用银钱向邻近势力买下一座城；价格随人口、守军、城防与等级提高。'],
     'open-grain-market': ['城中粮市', '买卖粮秣，改变城中仓廪与军仓。'],
     'pacify-bandits': ['出兵剿匪', '清剿本地区匪寨，会消耗兵力并有战损。'],
     'travel-city': ['行军至此', '率部前往目标城池，消耗时间与粮秣。'],
@@ -945,6 +946,10 @@
           UI.openCityGeneral(st, btn.dataset.cityId);
           return;
         }
+        if (id === 'buy-city') {
+          UI.openBuyCity(st, btn.dataset.cityId);
+          return;
+        }
         if (id === 'travel-city') {
           const id2 = btn.dataset.cityId;
           if (id2) UI.openTravel(st, id2);
@@ -1325,6 +1330,9 @@
     const commander = S.cityCommander(st, city);
     const warlord = S.cityWarlord(st, city);
     const canGovern = S.canAssignCityGovernor(st, city).ok;
+    const fiscalIncome = S.cityFiscalIncome(st, city);
+    const buyCheck = S.canBuyCity(st, city);
+    const tuntianCount = city.tuntianCount || 0;
 
     const routeHTML = routes.map((e) => {
       const other = S.getCity(st, e.to);
@@ -1374,6 +1382,8 @@
           <div><span>士气</span><b>${Math.round(city.morale)}</b></div>
           <div><span>城墙</span><b>${Math.round(city.wall)}<small> / ${S.maxCityWall(city)}</small></b></div>
           <div><span>民心</span><b>${Math.round(city.support)}</b></div>
+          <div><span>月税</span><b>+${U.fmtNum(fiscalIncome)}<small>两</small></b></div>
+          <div><span>屯田</span><b>${tuntianCount}<small> / 5 次</small></b></div>
           <div><span>可支</span><b>${supplyDays}<small>日</small></b></div>
           <div><span>世家影响</span><b>${city.gentryInfluence}</b></div>
         </div>
@@ -1382,6 +1392,7 @@
           <span>世家：${esc(city.gentryClans.join('、'))}</span>
           <span>世家亲疏：${city.gentryRelation >= 0 ? '+' : ''}${Math.round(city.gentryRelation)}</span>
           <span>粮税系数：×${S.gentryGrainFactor(city).toFixed(2)}</span>
+          <span>匪患税入：×${S.cityBanditSecurity(st, city).toFixed(2)}</span>
           <span>开发上限：田 ${U.fmtNum(S.maxFarmOutput(city))} · 城 ${S.maxCityWall(city)}</span>
         </div>
         <div class="city-officer">
@@ -1424,6 +1435,7 @@
       </section>` : ''}
       <section class="side-section city-actions">
         ${here ? '' : `<button class="btn btn-ghost btn-block" data-side-action="travel-city" data-city-id="${city.id}">行军至此</button>`}
+        ${enemy && buyCheck.price > 0 ? `<button class="btn ${buyCheck.ok ? 'btn-primary' : 'btn-ghost'} btn-block" data-side-action="buy-city" data-city-id="${city.id}" ${buyCheck.ok ? '' : 'disabled'} title="${esc(buyCheck.reason)}">购城 · ${U.fmtNum(buyCheck.price)} 两<span>${buyCheck.ok ? '以银钱买下此城' : esc(buyCheck.reason)}</span></button>` : ''}
         ${canAttack ? `<button class="btn btn-danger btn-block" data-side-action="open-siege" data-city-id="${city.id}">出兵攻城 <span>${atWar ? '已交战 · 围城' : (st.court.liege ? '将宣战 · 需主上认可' : '将宣战 · 围城')}</span></button>` : ''}
         ${!here && adjacent && enemy ? `<p class="action-hint">此城就在驿路尽头。先控制本势力邻近城池，再图攻城。</p>` : ''}
         <button class="btn btn-text btn-block" data-side-action="focus-city" data-city-id="${city.id}">在舆图上定位</button>
@@ -1441,6 +1453,7 @@
         <span>${U.fmtNum(c.population)} 口</span>
         <span>${U.fmtNum(c.granary)} 石</span>
         <span>${Math.round(c.support)} 民心</span>
+        <span>税 +${U.fmtNum(S.cityFiscalIncome(st, c))} 两</span>
         <em>›</em>
       </button>`).join('');
     if (!hasLand) {
@@ -1488,6 +1501,7 @@
           <div><span>总存粮</span><b>${U.fmtNum(t.granary)}</b></div>
           <div><span>守军</span><b>${U.fmtNum(t.garrison)}</b></div>
           <div><span>平均民心</span><b>${t.support}</b></div>
+          <div><span>城池月税</span><b>+${U.fmtNum(t.monthlyTax)} 两/月</b></div>
           <div><span>州郡常入</span><b>+${U.fmtNum(S.territoryAdminBonus(st))} 两/月</b></div>
           <div><span>城中世家</span><b>${esc(t.clans.slice(0, 4).join('、'))}</b></div>
         </div>
@@ -2874,6 +2888,41 @@
     });
   };
 
+  UI.openBuyCity = function (st, cityId) {
+    const city = S.getCity(st, cityId);
+    const check = S.canBuyCity(st, city);
+    if (!check.price) { UI.toast(check.reason || '此城不可购买。', 'warn', 5200); return; }
+    const can = check.ok;
+    UI.openModal({
+      title: `购取${city.name}`,
+      kicker: '钱 粮 · 购 城',
+      seal: '购',
+      size: 'md',
+      body: `<p class="modal-lead">${esc(check.target?.name || '对方')}愿意谈这笔买卖。城价随人口、守军、城防与城池等级而定。</p>
+        <div class="stat-grid compact-grid">
+          <div><span>城池等级</span><b>${esc(city.level)}</b></div>
+          <div><span>人口</span><b>${U.fmtNum(city.population)}</b></div>
+          <div><span>守军</span><b>${U.fmtNum(city.garrison)}</b></div>
+          <div><span>城防</span><b>${Math.round(city.wall)}</b></div>
+          <div><span>购价</span><b class="gold">${U.fmtNum(check.price)} 两</b></div>
+          <div><span>府库</span><b>${U.fmtNum(st.resources.silver)} 两</b></div>
+        </div>
+        <p class="field-note">${can ? '成交后此城归你自领，原势力失去此城；若此城是对方都城，则不能购买。' : esc(check.reason)}</p>`,
+      footer: `<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">暂不购买</button>
+        <button class="btn btn-primary" data-buy-city-confirm="1" ${can ? '' : 'disabled'}>付银 ${U.fmtNum(check.price)} 两 · 购城</button></div>`,
+      onMount: (layer) => {
+        layer.querySelector('[data-buy-city-confirm]')?.addEventListener('click', () => {
+          const r = S.buyCity(st, city.id);
+          if (!r.ok) { UI.toast(r.reason, 'warn', 5200); return; }
+          S.save(st);
+          UI.closeModal();
+          UI.refresh();
+          UI.toast(`${city.name}已归你自领，耗银 ${r.price} 两。`, 'success', 5200);
+        });
+      },
+    });
+  };
+
   UI.openDetachmentGeneral = function (st, detachmentId) {
     const d = (st.detachments || []).find((x) => x.id === detachmentId);
     if (!d) { UI.toast('找不到这支军队。', 'warn'); return; }
@@ -3667,7 +3716,7 @@
           </div>
           <p class="settings-note">存档保存在本机，不上传。重开一局会删除当前存档。</p>
         </div>
-        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.49</div>`,
+        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.50</div>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-setting-apply="1">保存设置</button></div>',
       onMount: (layer) => {
         let mode = s.aiMode;
@@ -3768,7 +3817,7 @@
           <section><span class="help-num">九</span><h4>天机如何写下一幕</h4><p>本地天机会查看你最近做了什么、与谁结仇、粮仓还剩多少、主上是否起疑，再从数十种情势中择一展开。会记下你的选择，并在日后让它们回来找你。边镇巡夜、护粮、市集纠纷、逃卒等任务从第一天起就可能刷新；据城后才会加入城务、平叛与自立等阶段事件。洛阳或建康被非原主攻陷后，各地会抱团成立盟军，首要目标是逐出占据旧都的势力。</p></section>
           <section><span class="help-num">十</span><h4>平叛军务</h4><p>六镇举义后，仍在魏廷或建康朝廷麾下的玩家都可以请缨平叛：魏廷可直接进剿，建康若尚未与六镇交战，会在请缨后下诏宣战。投效六镇义军后，平叛与魏廷监军、中使问罪等剧情立即关闭；改换门庭或辞官时，残留的平叛诏书会作废。请缨可得平叛别部、开拔银粮与平叛都督的官身；收复贼城会推进进度，限期五百四十日。</p></section>
           <section><span class="help-num">十一</span><h4>史线自动推进</h4><p>在标题页选择“循史入局”，或点右上角“史”按钮，可让时间自动往前走。时间、历史大事与每月军饷军粮会自动结算；遇到剧情、战事、守城和抉择时会停下等你。自动模式下仍可随时暂停。六镇、关陇、河北、尔朱荣等历史大事会按真实年月自动发生；若你投效尔朱荣，还会被召入河阴、洛阳与六镇处置三场军议，你的回答会改变此后时间线。江南士族或建康起家的角色走另一条江左史线：淮上北伐、陈庆之白袍入洛、侯景来降与台城风雨；北方六镇只作背景，不会把六镇抉择塞给南人。北方角色还会经历东西魏分裂、沙苑、邙山、玉壁、北齐代魏、北周代魏与北周灭齐，地图上会出现东魏、西魏、北齐、北周四家真实势力。</p></section>
-          <section><span class="help-num">十二</span><h4>世家、匪患与王业</h4><p>每座城的世家不是铁板一块：各族亲疏不同，汇成粮税系数，直接影响每月粮税与粮产增长。礼聘会逐族缓和，括户则得罪高门。地区匪患有固定股数，剿尽不再再生；辖区匪患清完后，不再刷新柔然游骑、粮道伏击、雪夜袭屯等小规模交战任务，但民政与剧情事件仍会继续。投效六镇义军后魏廷平叛与监军、中使等朝堂剧情立即关闭，改换门庭或辞官时平叛诏书一并作废。据城自立后所有自立选项关闭，收入城市不再有数量上限；据五城可称王，再据平城或州、都级城池可称帝，并可自定国号。占据洛阳后可奉魏帝、占据建康后可奉梁帝，同奉正朔的旧臣暂不与你为敌；可一次选择多城下圣旨，也会逼反一部分守将。治下城市越多，每月州郡常入银越多。全国新增七十座属县：占领郡/州/都治所后，同郡属县必降，邻郡城池会按民心与声望选择降你或改投邻郡；军镇、关隘与牙帐是独立军事节点，不计入郡县属城。屯田受田亩上限、修城受城防上限约束。尔朱荣是霸主级势力，晋阳陷落后，尔朱旧部分裂为尔朱派、武川派与怀朔派。</p></section>
+          <section><span class="help-num">十二</span><h4>世家、匪患与王业</h4><p>每座城的世家不是铁板一块：各族亲疏不同，汇成粮税系数，直接影响每月粮税与粮产增长。每座自领城池还有独立月税，人口、民心与城池等级越高税入越多；每清一股匪患都会让本地区商路更通、月税更高，清尽后另有加成。礼聘会逐族缓和，括户则得罪高门。地区匪患有固定股数，剿尽不再再生；辖区匪患清完后，不再刷新柔然游骑、粮道伏击、雪夜袭屯等小规模交战任务，但民政与剧情事件仍会继续。每城屯田最多五次，城邑页会显示已用次数。投效六镇义军后魏廷平叛与监军、中使等朝堂剧情立即关闭，改换门庭或辞官时平叛诏书一并作废。据城自立后所有自立选项关闭，收入城市不再有数量上限；据五城可称王，再据平城或州、都级城池可称帝，并可自定国号。占据洛阳后可奉魏帝、占据建康后可奉梁帝，同奉正朔的旧臣暂不与你为敌；可一次选择多城下圣旨，也会逼反一部分守将。治下城市越多，每月州郡常入银越多。全国新增七十座属县：占领郡/州/都治所后，同郡属县必降，邻郡城池会按民心与声望选择降你或改投邻郡；军镇、关隘与牙帐是独立军事节点，不计入郡县属城。屯田受田亩上限、修城受城防上限约束。尔朱荣是霸主级势力，晋阳陷落后，尔朱旧部分裂为尔朱派、武川派与怀朔派。</p></section>
           <section><span class="help-num">十三</span><h4>没有终点</h4><p>你可以辅佐一位雄主，也可以据城自立、问鼎中原。这里没有必须触发的结局。活到哪一步，哪一步就是你的史书。</p></section>
         </div>
         <div class="help-shortcuts">

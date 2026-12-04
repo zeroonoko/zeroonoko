@@ -309,6 +309,63 @@ function rebelSetup(st) {
     assert.ok(city.clanRelations[clan] > city.gentryRelation);
   });
 
+  await test('自领城池有月税，剿匪后税入提高', () => {
+    const st = newGame();
+    const city = S.getCity(st, st.locationId);
+    city.faction = 'player';
+    city.governor = 'player';
+    city.population = 100000;
+    city.support = 80;
+    const before = S.cityFiscalIncome(st, city);
+    assert.ok(before > 0);
+    const securityBefore = S.cityBanditSecurity(st, city);
+    let guard = 0;
+    while (S.banditInfo(st, city.region).remaining > 0 && guard++ < 20) {
+      S.clearBandit(st, city.region);
+    }
+    assert.ok(S.cityBanditSecurity(st, city) > securityBefore);
+    assert.ok(S.cityFiscalIncome(st, city) > before);
+  });
+
+  await test('买城价格随规模上升，成交后归自领', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    st.court.liege = null;
+    const home = S.getCity(st, st.locationId);
+    home.faction = 'player';
+    home.governor = 'player';
+    const targetId = (BW.ROAD_ADJ[home.id] || []).map((e) => e.to)
+      .find((id) => id !== home.id);
+    assert.ok(targetId, '出生地应有邻城');
+    const target = S.getCity(st, targetId);
+    target.faction = 'liang';
+    target.governor = null;
+    st.knownCities.push(target.id);
+    const price = S.cityPurchasePrice(st, target);
+    assert.ok(price > 0);
+    st.resources.silver = price + 100;
+    const r = S.buyCity(st, target.id);
+    assert.strictEqual(r.ok, true, r.reason);
+    assert.strictEqual(target.faction, 'player');
+    assert.strictEqual(target.governor, 'player');
+    assert.strictEqual(st.resources.silver, 100);
+  });
+
+  await test('屯田每城最多五次', () => {
+    const st = newGame();
+    const city = S.getCity(st, st.locationId);
+    city.faction = 'player';
+    city.governor = 'player';
+    st.resources.silver = 500;
+    city.tuntianCount = 0;
+    let check = S.canTuntian(st, city);
+    assert.strictEqual(check.ok, true, check.reason);
+    city.tuntianCount = 5;
+    check = S.canTuntian(st, city);
+    assert.strictEqual(check.ok, false);
+    assert.ok(check.reason.includes('5 次'));
+  });
+
   await test('道路已筛为历史干线且全图仍连通', () => {
     assert.ok(BW.ROADS.length < 230, `道路仍偏多：${BW.ROADS.length}`);
     const adj = {};

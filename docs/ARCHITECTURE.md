@@ -75,6 +75,7 @@ index.html
 - `map.js` 按 `REGION_COLORS` 绘制地域色层与纹理，山脉加入暖色山脊/雪线，河流使用青蓝渐变，势力光晕、边界与道路提高色彩层次；所有绘制保持在 Canvas 单帧内完成。
 - `UI.installButtonTips` 用事件委托为所有按钮显示 `#ui-tip` 说明浮层，`UI.tipData` 按 `data-side-action`/`data-tab`/`id` 等取 `UI.BUTTON_TIPS`，无配置时从按钮名、`title`、`aria-label` 和禁用状态兜底；MutationObserver 覆盖动态弹层按钮。
 - `UI.installCityAlerts` 监听 `cityChanged`，只对本势力得失城生成右上角警讯卡；`data.js` 在建县道前按“跨州/州都至郡关牙帐”筛选历史干线，`map.js` 的 `isMajorRoad` 再决定舆图是否绘制，保证存档路网连通而画面不过密。南朝出身由 `S.isSouthernOrigin` 统一阻断平叛目标和请缨。
+- `S.cityFiscalIncome` 按人口、民心、城池等级与 `S.cityBanditSecurity` 计算每城月税，`S.monthTick` 汇总；每清一股匪患 `S.cityBanditSecurity` 提高一档。`S.cityPurchasePrice` 以人口、守军、城墙、粮产与等级计算购价，`S.canBuyCity`/`S.buyCity` 负责邻近、未交战、非都城限制与成交。`S.canTuntian` 和 `city.tuntianCount` 限制每城五次屯田。
 - `S.revealAllCities` 在初始化和迁移时揭示全图；`S.checkTimers` 按年月自动排入六镇、关陇、河北与尔朱荣大事件；尔朱荣军议链 `erzhu_council → erzhu_capital → erzhu_talent` 将军议选择写入 `world.erzhuChoices`，并影响势力战力、洛阳归属与三派分化。
 - 别部保存在 `st.detachments`，每支有自己的 units/general/location/status；`S.advanceDetachments` 随 `S.advanceDays` 推进，敌城抵达时调用 `S.resolveDetachmentAssault`。
 - 匪患保存在 `world.banditry[region]`，以 total/cleared 计数，清零后不再补充。

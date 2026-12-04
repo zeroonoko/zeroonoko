@@ -539,8 +539,10 @@
     info.cleared = Math.min(info.total, (info.cleared || 0) + 1);
     const after = info.total - info.cleared;
     if (after === 0) {
-      S.addLog(st, `【肃清】${region}匪患已尽，辖内不再刷新小规模交战任务。`, 'milestone');
-      S.addWorldLog(st, `【治安】${region}匪寨尽平，行旅暂安。`);
+      S.addLog(st, `【肃清】${region}匪患已尽，辖内不再刷新小规模交战任务；商路畅通，城中税入提高。`, 'milestone');
+      S.addWorldLog(st, `【治安】${region}匪寨尽平，行旅暂安，商税渐复。`);
+    } else {
+      S.addLog(st, `【剿匪】${region}匪患渐平，商路稍通，税入略增。`, 'war');
     }
     return { ok: true, remaining: after, info };
   };
@@ -1947,6 +1949,93 @@
     return Math.round(count * 0.8 + Math.max(0, count - 5) * 0.35);
   };
 
+  S.cityBanditSecurity = function (st, city) {
+    if (!city) return 1;
+    const info = S.banditInfo(st, city.region);
+    const cleared = info.cleared || 0;
+    const remaining = info.remaining || 0;
+    return 1 + cleared * 0.06 + (info.total > 0 && remaining <= 0 ? 0.12 : 0);
+  };
+
+  S.TUNTIAN_LIMIT = 5;
+  S.canTuntian = function (st, city) {
+    if (!city) return { ok: false, used: 0, reason: '没有这座城。' };
+    const used = city.tuntianCount || 0;
+    if (used >= S.TUNTIAN_LIMIT) {
+      return { ok: false, used, reason: `此城屯田已达 ${S.TUNTIAN_LIMIT} 次上限。` };
+    }
+    if (city.grainOutput >= S.maxFarmOutput(city)) {
+      return { ok: false, used, reason: '田亩已至上田上限。' };
+    }
+    return { ok: true, used, limit: S.TUNTIAN_LIMIT, reason: '' };
+  };
+
+  S.cityFiscalIncome = function (st, city) {
+    if (!city) return 0;
+    const levelMult = {
+      都: 1.4, 州: 1.25, 郡: 1.1, 县: 0.85, 镇: 0.75, 关: 0.6, 牙帐: 0.5,
+    }[city.level] || 0.9;
+    const base = (city.population / 1000) * (city.support / 100) * 0.55;
+    return Math.max(0, Math.round(base * levelMult * S.cityBanditSecurity(st, city)));
+  };
+
+  S.cityPurchasePrice = function (st, city) {
+    if (!city) return 0;
+    const levelMult = {
+      都: 2.6, 州: 1.9, 郡: 1.3, 县: 0.8, 镇: 1.0, 关: 0.9, 牙帐: 0.6,
+    }[city.level] || 1;
+    const size = (city.population || 0) * 0.012
+      + (city.garrison || 0) * 0.12
+      + (city.wall || 0) * 6
+      + (city.grainOutput || 0) * 0.02
+      + 60;
+    return Math.round(size * levelMult * (1 + (city.support || 0) / 300));
+  };
+
+  S.canBuyCity = function (st, city) {
+    if (!st || !city) return { ok: false, price: 0, reason: '没有这座城。' };
+    if (!S.territories(st).length) {
+      return { ok: false, price: 0, reason: '先有一座自领城池，才能以钱粮买通别家。' };
+    }
+    if (city.faction === st.player.faction || city.governor === 'player') {
+      return { ok: false, price: 0, reason: '这已是你的城池。' };
+    }
+    const target = S.faction(st, city.faction);
+    if (!target || !target.active) return { ok: false, price: 0, reason: '对方已无势力可谈。' };
+    if (target.rebel) return { ok: false, price: 0, reason: '叛军只认刀兵，不认银钱。' };
+    if (target.capital === city.id) return { ok: false, price: 0, reason: '都城不会出售。' };
+    if (city.siege) return { ok: false, price: 0, reason: '此城正在围城中，无法谈判。' };
+    if (!st.knownCities.includes(city.id)) return { ok: false, price: 0, reason: '尚未探明此城。' };
+    if (S.isAtWar(st, st.player.faction, city.faction)) {
+      return { ok: false, price: 0, reason: '交战之中，对方不会献城。' };
+    }
+    if (!S.isNearFactionTerritory(st, city.id)) {
+      return { ok: false, price: 0, reason: '只能买与本势力接壤的城池。' };
+    }
+    const price = S.cityPurchasePrice(st, city);
+    if (st.resources.silver < price) {
+      return { ok: false, price, reason: `需银 ${price} 两，府库不足。` };
+    }
+    return { ok: true, price, city, target };
+  };
+
+  S.buyCity = function (st, cityId) {
+    const city = S.getCity(st, cityId);
+    const check = S.canBuyCity(st, city);
+    if (!check.ok) return check;
+    const oldFaction = city.faction;
+    st.resources.silver -= check.price;
+    st.stats.moneySpent += check.price;
+    S.setCityFaction(st, city.id, st.player.faction);
+    city.governor = 'player';
+    city.generalGovernorId = null;
+    city.purchasedFrom = oldFaction;
+    S.addLog(st, `【购城】你以 ${check.price} 两向${check.target.name}买下${city.name}，自领其地。`, 'city');
+    S.addChronicle(st, `以银 ${check.price} 两购得${city.name}。`, 'city');
+    S.addWorldLog(st, `【购城】${st.player.name}以银 ${check.price} 两买下${city.name}。`);
+    return { ok: true, city, price: check.price, oldFaction };
+  };
+
   S.territoryStats = function (st) {
     const cities = S.territories(st);
     return {
@@ -1957,6 +2046,7 @@
       gentry: Math.round(U.sum(cities, (c) => c.gentry)),
       clans: U.uniq(cities.flatMap((c) => c.gentryClans || [])).slice(0, 14),
       grainOutput: Math.round(U.sum(cities, (c) => c.grainOutput)),
+      monthlyTax: Math.round(U.sum(cities, (c) => S.cityFiscalIncome(st, c))),
       granary: Math.round(U.sum(cities, (c) => c.granary)),
       garrison: Math.round(U.sum(cities, (c) => c.garrison)),
       support: Math.round(U.avg(cities, (c) => c.support)),
@@ -2804,7 +2894,7 @@
     const salary = st.court.liege ? (S.rankData(st).salary || 0) + 6 : 0;
     const liegeGrain = st.court.liege ? 36 + (st.player.rank || 0) * 8 : 0;
     const territories = S.territories(st);
-    const tax = Math.round(U.sum(territories, (c) => (c.population / 1000) * (c.support / 100) * 0.55));
+    const tax = Math.round(U.sum(territories, (c) => S.cityFiscalIncome(st, c)));
     const adminBonus = S.territoryAdminBonus(st);
     const levyGrain = Math.round(U.sum(territories, (c) => c.grainOutput * 0.025 * S.gentryGrainFactor(c)));
     st.resources.silver += salary + tax + adminBonus;
