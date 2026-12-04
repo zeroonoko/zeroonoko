@@ -309,6 +309,22 @@ function rebelSetup(st) {
     assert.ok(city.clanRelations[clan] > city.gentryRelation);
   });
 
+  await test('道路已筛为历史干线且全图仍连通', () => {
+    assert.ok(BW.ROADS.length < 230, `道路仍偏多：${BW.ROADS.length}`);
+    const adj = {};
+    BW.CITIES.forEach((c) => { adj[c.id] = []; });
+    BW.ROADS.forEach((r) => { adj[r.a].push(r.b); adj[r.b].push(r.a); });
+    const seen = new Set([BW.CITIES[0].id]);
+    const queue = [BW.CITIES[0].id];
+    while (queue.length) {
+      const id = queue.pop();
+      for (const next of adj[id] || []) {
+        if (!seen.has(next)) { seen.add(next); queue.push(next); }
+      }
+    }
+    assert.strictEqual(seen.size, BW.CITIES.length, '筛路后仍有城池不通');
+  });
+
   await test('巴蜀新增城市与道路完整', () => {
     const bashu = BW.CITIES.filter((c) => c.region === '巴蜀');
     assert.ok(bashu.length >= 10, `巴蜀城池 ${bashu.length}`);
@@ -450,22 +466,21 @@ function rebelSetup(st) {
     }
   });
 
-  await test('建康势力也可以请缨平叛六镇', () => {
-    const st = newGame({ name: '萧某', townId: 'jiankang', originId: 'jiangnan' });
+  await test('南朝出身不显示也不接受平叛六镇任务', () => {
+    const st = S.newGame({ name: '萧某', townId: 'jiankang', originId: 'jiangnan' });
     assert.strictEqual(S.joinFaction(st, 'liang').ok, true);
     st.world.rebellionTriggered = true;
     st.player.merit = 8;
     S.activateFaction(st, 'liuzhen');
     S.setCityFaction(st, 'woye', 'liuzhen');
     assert.strictEqual(S.isSuppressionCourt(st), true);
+    assert.strictEqual(S.suppressionTabVisible(st), false);
     const check = S.canRequestSuppression(st);
-    assert.strictEqual(check.ok, true, check.reason);
-    assert.ok(check.targets.some((c) => c.faction === 'liuzhen'));
+    assert.strictEqual(check.ok, false);
+    assert.ok(check.reason.includes('南朝'));
     const r = S.startSuppression(st);
-    assert.strictEqual(r.ok, true, r.reason);
-    assert.strictEqual(st.world.suppression.active, true);
-    assert.strictEqual(st.world.suppression.liege, 'liang');
-    assert.strictEqual(S.isAtWar(st, 'liang', r.target.faction), true);
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(st.world.suppression, null);
   });
 
   await test('开局即可看见地图上所有城池', () => {

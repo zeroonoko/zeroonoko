@@ -74,6 +74,7 @@ index.html
 - `S.ensureFactionWarlords` 以 `city.province` 为州单位建立军阀并把每座城挂到军阀与守将；`S.checkFactionSeatFall` 在治所失守且未突围时调用 `S.splitFactionWarlords`。后者只保留最大的三个州级军府，其余州部按经纬度并入最近军府，并给新军府打 `successorWarlord` 标记以避免二次无限碎裂。`S.assignCityGovernor` 允许自立玩家把将领任命为城守，城邑页与天下页分别显示守将与军阀排名。
 - `map.js` 按 `REGION_COLORS` 绘制地域色层与纹理，山脉加入暖色山脊/雪线，河流使用青蓝渐变，势力光晕、边界与道路提高色彩层次；所有绘制保持在 Canvas 单帧内完成。
 - `UI.installButtonTips` 用事件委托为所有按钮显示 `#ui-tip` 说明浮层，`UI.tipData` 按 `data-side-action`/`data-tab`/`id` 等取 `UI.BUTTON_TIPS`，无配置时从按钮名、`title`、`aria-label` 和禁用状态兜底；MutationObserver 覆盖动态弹层按钮。
+- `UI.installCityAlerts` 监听 `cityChanged`，只对本势力得失城生成右上角警讯卡；`data.js` 在建县道前按“跨州/州都至郡关牙帐”筛选历史干线，`map.js` 的 `isMajorRoad` 再决定舆图是否绘制，保证存档路网连通而画面不过密。南朝出身由 `S.isSouthernOrigin` 统一阻断平叛目标和请缨。
 - `S.revealAllCities` 在初始化和迁移时揭示全图；`S.checkTimers` 按年月自动排入六镇、关陇、河北与尔朱荣大事件；尔朱荣军议链 `erzhu_council → erzhu_capital → erzhu_talent` 将军议选择写入 `world.erzhuChoices`，并影响势力战力、洛阳归属与三派分化。
 - 别部保存在 `st.detachments`，每支有自己的 units/general/location/status；`S.advanceDetachments` 随 `S.advanceDays` 推进，敌城抵达时调用 `S.resolveDetachmentAssault`。
 - 匪患保存在 `world.banditry[region]`，以 total/cleared 计数，清零后不再补充。

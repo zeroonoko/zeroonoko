@@ -411,8 +411,8 @@
       st.player.title = '幢主';
       st.player.joinedOnce = true;
     }
-    if (st.world.suppression?.active && !S.isSuppressionCourt(st)) {
-      S.failSuppression(st, '你已不在魏廷或建康朝廷麾下，平叛诏书作废。');
+    if (st.world.suppression?.active && (S.isSouthernOrigin(st) || !S.isSuppressionCourt(st))) {
+      S.failSuppression(st, '你已不在可平叛的朝廷麾下，平叛诏书作废。');
     }
   };
 
@@ -3873,6 +3873,7 @@
 
   S.suppressionTargets = function (st) {
     if (!st.court.liege) return [];
+    if (S.isSouthernOrigin(st)) return [];
     if (!S.isSuppressionCourt(st)) return [];
     const liege = st.court.liegeFaction || st.player.faction;
     if (!liege || S.isRebelFaction(st, liege)) return [];
@@ -3917,6 +3918,7 @@
 
   S.suppressionTabVisible = function (st) {
     return !!(st.court.liege
+      && !S.isSouthernOrigin(st)
       && st.world.rebellionTriggered
       && S.isSuppressionCourt(st));
   };
@@ -3925,6 +3927,7 @@
     const sup = st.world.suppression;
     if (sup && sup.active) return { ok: false, reason: '平叛军务正在进行。', targets: [] };
     if (!st.world.rebellionTriggered) return { ok: false, reason: '六镇尚未举义，朝廷尚未开平叛之科。', targets: [] };
+    if (S.isSouthernOrigin(st)) return { ok: false, reason: '南朝出身不参与北魏六镇的平叛军务；可走江左史线或正常北伐。', targets: [] };
     if (!st.court.liege) return { ok: false, reason: '你尚无主上，不能奉诏平叛。先投效一方。', targets: [] };
     if (S.isRebelAligned(st)) return { ok: false, reason: '你已身在义军之中，魏廷与建康都不会把平叛之权交给你。', targets: [] };
     if (!S.isSuppressionCourt(st)) return { ok: false, reason: '平叛是魏廷或建康朝廷的军务；你当前的主上不在其中。', targets: [] };
@@ -4045,7 +4048,7 @@
   S.recordSuppressionCapture = function (st, city, oldFaction, newFaction) {
     const sup = st.world.suppression;
     if (!sup || !sup.active) return [];
-    if (!S.isSuppressionCourt(st)) return [];
+    if (S.isSouthernOrigin(st) || !S.isSuppressionCourt(st)) return [];
     if (!S.isRebelFaction(st, oldFaction)) return [];
     if (newFaction !== st.player.faction && newFaction !== 'player') return [];
     const points = S.suppressionWeight(city);
@@ -4073,8 +4076,8 @@
   S.checkSuppression = function (st) {
     const sup = st.world.suppression;
     if (!sup || !sup.active) return [];
-    if (!S.isSuppressionCourt(st)) {
-      return S.failSuppression(st, '你已不在魏廷或建康朝廷麾下，平叛诏书作废。');
+    if (S.isSouthernOrigin(st) || !S.isSuppressionCourt(st)) {
+      return S.failSuppression(st, '你已不在可平叛的朝廷麾下，平叛诏书作废。');
     }
     if (S.dayIndex(st) > sup.deadlineDay) {
       return S.failSuppression(st, '平叛军务逾期，贼势未平。');

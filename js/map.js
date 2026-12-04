@@ -902,6 +902,16 @@
     ctx.restore();
   }
 
+  function isMajorRoad(road, a, b) {
+    if (!a || !b) return false;
+    if (road.type !== '驿道') return true;
+    if ((a.province || a.region) !== (b.province || b.region)) return true;
+    const parkA = a.level === '州' || a.level === '都';
+    const parkB = b.level === '州' || b.level === '都';
+    if (parkA || parkB) return true;
+    return a.level === '关' || b.level === '关' || a.level === '牙帐' || b.level === '牙帐';
+  }
+
   function drawRoads(now) {
     if (!st) return;
     const playerFaction = st.player.faction;
@@ -917,6 +927,7 @@
       const atWar = a.faction !== b.faction && S.isAtWar(st, a.faction, b.faction);
       const same = a.faction === b.faction;
       const isPlayer = a.faction === playerFaction || b.faction === playerFaction || a.governor === 'player' || b.governor === 'player';
+      if (!isMajorRoad(road, a, b) && !isPlayer && !atWar) return;
       let color = 'rgba(183,161,118,0.16)';
       if (atWar) color = 'rgba(204,78,57,0.34)';
       else if (same) {

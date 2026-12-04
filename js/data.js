@@ -1709,6 +1709,34 @@
   R('zhangye', 'jiuquan', '驿道');
   R('jiuquan', 'dunhuang', '驿道');
 
+  // 只保留历史上真正承担粮运与大军调动的干线：
+  // 跨州道路、州/都与郡治之间的驿道，以及河漕、栈道、草原道、沙漠道。
+  // 同州内部的重复驿道被筛去，避免地图上出现一张过密的交通网。
+  const HISTORICAL_TRUNK = ROADS.filter((road) => {
+    if (road.type !== '驿道') return true;
+    const a = BW.CITY_BY_ID[road.a];
+    const b = BW.CITY_BY_ID[road.b];
+    if (!a || !b) return false;
+    if ((a.province || a.region) !== (b.province || b.region)) return true;
+    const parkA = a.level === '州' || a.level === '都';
+    const parkB = b.level === '州' || b.level === '都';
+    const importantA = a.level === '郡' || a.level === '关' || a.level === '牙帐';
+    const importantB = b.level === '郡' || b.level === '关' || b.level === '牙帐';
+    // 州/都到郡治、关隘、牙帐的驿道是历次北伐与粮运的干线，必须保留。
+    return (parkA && importantB) || (parkB && importantA);
+  });
+  ROADS.length = 0;
+  ROADS.push(...HISTORICAL_TRUNK);
+
+  // 补回被裁掉、但确实是州郡之间唯一通路的几段干线。
+  [
+    ['cangzhou', 'hejian'],
+    ['xinye', 'xiangyang'],
+    ['guoyang', 'shouyang'],
+    ['jiuquan', 'zhangye'],
+    ['dunhuang', 'jiuquan'],
+  ].forEach(([a, b]) => R(a, b, '驿道'));
+
   COUNTY_ROADS.forEach(({ id, seatId }) => R(id, seatId, '驿道'));
 
   BW.ROAD_ADJ = {};
