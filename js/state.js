@@ -1029,6 +1029,49 @@
     return { ok: true, city, path };
   };
 
+  S.isFrontierCity = function (st, city) {
+    if (!city) return false;
+    return (BW.ROAD_ADJ[city.id] || []).some((edge) => {
+      const other = S.getCity(st, edge.to);
+      return other && other.faction !== city.faction;
+    });
+  };
+
+  S.nearestBorderCity = function (st, fromCity) {
+    if (!st || !fromCity) return null;
+    const known = st.cities.filter((c) => c.id !== fromCity.id
+      && st.knownCities.includes(c.id)
+      && !c.siege);
+    const playerFaction = st.player.faction;
+    const friendly = known.filter((c) => c.faction === playerFaction || c.governor === 'player');
+    const friendlyBorder = friendly.filter((c) => S.isFrontierCity(st, c));
+    const safeBorder = known.filter((c) => S.isFrontierCity(st, c)
+      && !S.isAtWar(st, playerFaction, c.faction));
+    const safeAny = known.filter((c) => !S.isAtWar(st, playerFaction, c.faction));
+    const pool = friendlyBorder.length ? friendlyBorder
+      : friendly.length ? friendly
+        : safeBorder.length ? safeBorder
+          : safeAny.length ? safeAny : known;
+    if (!pool.length) return null;
+    return pool.slice().sort((a, b) => U.distanceKm(fromCity.lon, fromCity.lat, a.lon, a.lat)
+      - U.distanceKm(fromCity.lon, fromCity.lat, b.lon, b.lat))[0] || null;
+  };
+
+  S.escapePlayerToNearestBorder = function (st, fallenCity) {
+    if (!st || !fallenCity || st.locationId !== fallenCity.id) return { ok: false, reason: '你不在城中。' };
+    const destination = S.nearestBorderCity(st, fallenCity);
+    if (!destination) return { ok: false, reason: '附近没有可退的边境城池。' };
+    st.previousLocationId = fallenCity.id;
+    st.locationId = destination.id;
+    st.player.health = U.clamp(st.player.health - 2, 1, st.player.healthMax);
+    S.adjustUnitMorale(st, -4);
+    S.revealCities(st, [destination.id], { silent: true });
+    S.addLog(st, `【突围】${fallenCity.name}失守，你带着残部退往${destination.name}。`, 'war');
+    S.addChronicle(st, `自${fallenCity.name}突围，退往${destination.name}。`, 'battle');
+    U.bus.emit('playerEscaped', { st, fromCity: fallenCity, toCity: destination });
+    return { ok: true, city: destination };
+  };
+
   S.isFactionBorderCity = function (st, cityId) {
     const city = S.getCity(st, cityId);
     if (!city || S.factionControlsCity(st, city.id)) return false;
@@ -2118,6 +2161,9 @@
     S.checkFactionSeatFall(st, city, old, factionId);
     S.factionDestroyed(st, old, city);
     S.checkUnification(st);
+    if (st.locationId === city.id && factionId !== st.player.faction) {
+      S.escapePlayerToNearestBorder(st, city);
+    }
     return true;
   };
   S.activateFaction = function (st, factionId) {
@@ -4299,6 +4345,9 @@
     S.checkFactionSeatFall(st, city, oldFaction, newFaction);
     S.factionDestroyed(st, oldFaction, city);
     S.checkUnification(st);
+    if (st.locationId === city.id && newFaction !== st.player.faction) {
+      S.escapePlayerToNearestBorder(st, city);
+    }
     const commanderyCascade = newFaction === 'player' && st.player.faction === 'player' && city.seat
       ? S.triggerCommanderySurrender(st, city)
       : null;

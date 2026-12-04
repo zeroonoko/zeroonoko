@@ -2319,18 +2319,13 @@
     city.faction = s.attackerFaction;
     city.governor = null;
     S.factionDestroyed(st, st.player.faction, city);
-    // 移到相邻友城
-    const friendly = (BW.ROAD_ADJ[city.id] || []).map((e) => S.getCity(st, e.to)).find((c) => c && c.faction === st.player.faction && c.id !== city.id);
-    if (friendly) {
-      st.previousLocationId = st.locationId;
-      st.locationId = friendly.id;
-      S.revealCities(st, [friendly.id], { silent: true });
-    }
+    const escaped = S.escapePlayerToNearestBorder(st, city);
+    const retreat = escaped.city || null;
     S.addChronicle(st, `自${city.name}突围，折损 ${loss} 人。`, 'battle');
     s.subpanel = {
       type: 'message', eyebrow: '突 围', title: '城破之前',
-      text: `你带着残部从南门杀出。回头时，${city.name}的城头已经换了旗。${friendly ? `你退往${friendly.name}，收拢散兵。` : '你带着人消失在旷野里。'}`,
-      lines: [`折损约 ${loss} 人`, '城池失守', friendly ? `退往${friendly.name}` : '流亡'],
+      text: `你带着残部从南门杀出。回头时，${city.name}的城头已经换了旗。${retreat ? `你退往${retreat.name}，收拢散兵。` : '你带着人消失在旷野里。'}`,
+      lines: [`折损约 ${loss} 人`, '城池失守', retreat ? `退往${retreat.name}` : '流亡'],
       closeLabel: '收拢残部',
     };
     s.subpanel.afterClose = () => closeSiege(s);
@@ -2341,9 +2336,6 @@
   async function defenseWithdraw(s) {
     const st = s.st;
     const city = s.city;
-    const friendly = (BW.ROAD_ADJ[city.id] || [])
-      .map((e) => S.getCity(st, e.to))
-      .find((c) => c && c.id !== city.id && (c.faction === st.player.faction || c.governor === 'player'));
     s.mode = 'surrender';
     city.faction = s.attackerFaction;
     city.governor = null;
@@ -2353,16 +2345,13 @@
     st.player.fame = Math.max(0, st.player.fame - 2);
     S.adjustUnitMorale(st, -4);
     S.factionDestroyed(st, st.player.faction, city);
-    if (friendly) {
-      st.previousLocationId = st.locationId;
-      st.locationId = friendly.id;
-      S.revealCities(st, [friendly.id], { silent: true });
-    }
+    const escaped = S.escapePlayerToNearestBorder(st, city);
+    const retreat = escaped.city || null;
     S.addChronicle(st, `自${city.name}收兵，弃城而走。`, 'defeat');
     s.subpanel = {
       type: 'message', eyebrow: '收 兵', title: '收兵弃城',
-      text: `你下令收兵。${city.name}的城门在身后合拢，守军沿驿道退往${friendly ? friendly.name : '荒野'}。城头很快换上了敌旗。`,
-      lines: ['城池失守', '部曲保存', friendly ? `退往${friendly.name}` : '退入荒野'],
+      text: `你下令收兵。${city.name}的城门在身后合拢，守军沿驿道退往${retreat ? retreat.name : '边境'}。城头很快换上了敌旗。`,
+      lines: ['城池失守', '部曲保存', retreat ? `退往${retreat.name}` : '退往边境'],
       closeLabel: '收拢部曲',
     };
     s.subpanel.afterClose = () => closeSiege(s, { defeated: true });

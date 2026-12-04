@@ -1072,6 +1072,26 @@ function rebelSetup(st) {
     assert.strictEqual(city.generalGovernorId, null);
   });
 
+  await test('所在城市失守会自动退往最近边境', () => {
+    const st = newGame();
+    st.player.faction = 'player';
+    st.court.liege = null;
+    const home = S.getCity(st, st.locationId);
+    home.faction = 'player';
+    home.governor = 'player';
+    const near = (BW.ROAD_ADJ[home.id] || []).map((e) => S.getCity(st, e.to))
+      .find((c) => c && c.id !== home.id);
+    assert.ok(near, '出生地应有邻城');
+    near.faction = 'liang';
+    near.governor = null;
+    st.locationId = near.id;
+    const oldLocation = st.locationId;
+    S.setCityFaction(st, near.id, 'wei');
+    assert.notStrictEqual(st.locationId, oldLocation);
+    const retreat = S.getCity(st, st.locationId);
+    assert.ok(retreat && (retreat.faction === 'player' || retreat.governor === 'player'));
+  });
+
   await test('手动档案槽与导出导入档案可读取', () => {
     const st = newGame();
     st.player.name = '档案测试';
