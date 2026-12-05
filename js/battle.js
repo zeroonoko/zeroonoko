@@ -1695,12 +1695,12 @@
     city.morale = U.clamp(city.morale - (1.5 + days * 0.22) - (S.citySupplyDays(city) < 12 ? 2 : 0), 0, 100);
     city.support = U.clamp(city.support - days * 0.2, 0, 100);
     // 守军不是只能挨饿：他们会派护粮兵出城接应，重新打通被截断的粮道。
-    if (s.mode === 'defense' && s.cutSupply && U.chance(34)) {
+    if (s.cutSupply && ((s.mode === 'defense' && U.chance(34)) || (s.mode === 'attack' && U.chance(28)))) {
       s.cutSupply = false;
       const restored = Math.max(350, Math.round(city.grainOutput * 0.22));
       city.granary = Math.min(city.maxGranary || city.granary + restored, city.granary + restored);
       city.morale = U.clamp(city.morale + 4, 0, 100);
-      addSiegeLog(s, '守军护粮兵杀出城门，接应粮车入城，粮道恢复。', 'victory');
+      addSiegeLog(s, '守军护粮兵杀出城门，接应粮车入城，粮道恢复。', 'danger');
     }
     if (s.mode === 'attack' && !s.subpanel && city.morale <= 12 && U.chance(48)) {
       S.setCityFaction(st, city.id, s.attackerFaction);
