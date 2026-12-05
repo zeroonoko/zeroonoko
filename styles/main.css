@@ -5312,3 +5312,29 @@ body.reduce-motion *::after {
   background: rgba(70,28,20,.48); color: #e0ad91; font-family: var(--serif);
   font-size: 10px; line-height: 1.6;
 }
+
+.story-effects { margin-top: 9px; padding: 7px 9px; border: 1px solid rgba(155,177,112,.28); background: rgba(31,42,24,.32); }
+.story-effects.preview { border-color: rgba(155,177,184,.24); background: rgba(24,38,39,.3); }
+.story-effects b { display: block; margin-bottom: 5px; color: #aab887; font-size: 9px; letter-spacing: .06em; }
+.story-effects.preview b { color: #91aaa8; }
+.story-effects div { display: flex; flex-wrap: wrap; gap: 5px 10px; }
+.story-effects span { color: #c5cf9f; font-family: var(--serif); font-size: 10px; }
+.story-effects.preview span { color: #9eb6b3; }
+
+.story-api-guide { padding: 9px 10px; border: 1px solid rgba(183,155,101,.25); background: rgba(16,21,15,.5); }
+.story-api-guide.needs-setup { border-color: rgba(201,153,83,.45); background: rgba(55,42,23,.34); }
+.story-api-guide.attention { box-shadow: 0 0 0 1px rgba(214,175,103,.5), 0 0 20px rgba(155,114,54,.16); }
+.story-api-guide.is-ready { border-color: rgba(139,177,117,.36); }
+.story-api-head { display: flex; align-items: flex-start; gap: 8px; }
+.story-api-light { width: 6px; height: 6px; margin-top: 5px; border-radius: 50%; background: #bf8857; box-shadow: 0 0 8px rgba(191,136,87,.6); flex: 0 0 6px; }
+.story-api-guide.is-ready .story-api-light { background: #91b579; box-shadow: 0 0 8px rgba(145,181,121,.6); }
+.story-api-head b { display: block; color: #d2bf94; font-family: var(--serif); font-size: 12px; font-weight: 500; }
+.story-api-head small { display: block; margin-top: 2px; color: #8d8068; font-size: 9px; line-height: 1.5; }
+.story-api-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 5px; margin-top: 7px; }
+.story-api-form input {
+  min-width: 0; height: 29px; padding: 0 7px; border: 1px solid rgba(183,155,101,.25);
+  background: rgba(9,13,9,.65); color: #c9b98f; font-family: var(--sans); font-size: 9px;
+}
+.story-api-form input:focus { outline: none; border-color: rgba(211,177,105,.58); }
+.story-api-form button { white-space: nowrap; }
+@media (max-width: 700px) { .story-api-form { grid-template-columns: 1fr; } }

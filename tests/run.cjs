@@ -1103,12 +1103,15 @@ function rebelSetup(st) {
       });
       assert.strictEqual(rejected.ok, false);
       assert.strictEqual(st.story.customStories.length, 0);
+      const fameBefore = st.player.fame;
       const approved = await D.authorStory(st, {
         mode: 'historical',
         prompt: '沃野镇一名军户在举义前夜，托驿卒把家书送往怀朔镇。',
       });
       assert.strictEqual(approved.ok, true, (approved.reasons || []).join('；'));
       assert.strictEqual(approved.saved, true);
+      assert.ok(st.player.fame > fameBefore, '史实剧情应结算参数变化');
+      assert.ok((approved.appliedEffects || []).length > 0);
       assert.strictEqual(st.story.customStories.length, 1);
       const isekai = await D.authorStory(st, {
         mode: 'isekai',

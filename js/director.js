@@ -12,6 +12,7 @@
   D.config = {
     mode: 'local', // local | remote
     endpoint: '/api/director',
+    apiKey: '',
     remoteTimeout: 15000,
   };
   D.lastRemoteError = '';
@@ -2772,7 +2773,7 @@
       label: String(c.label || `选择${i + 1}`).slice(0, 24),
       hint: String(c.hint || '').slice(0, 80),
       result: String(c.result || c.hint || '此事就此落定。').slice(0, 300),
-      effects: c.effects && typeof c.effects === 'object' ? c.effects : {},
+      effects: D.sanitizeStoryEffects(c.effects),
     })) : [];
     while (choices.length < 2) {
       choices.push({
@@ -2787,10 +2788,107 @@
       scene: String(source.scene || `${S.currentCity(st)?.name || '边地'} · 军情`).slice(0, 60),
       body,
       choices,
+      effects: D.sanitizeStoryEffects(source.effects || raw?.effects),
       audit: raw?.audit || raw?.historicalAudit || source.audit || null,
       safety: raw?.safety || raw?.moderation || source.safety || null,
       source: 'remote',
     };
+  };
+
+  D.sanitizeStoryEffects = function (effects) {
+    const allowed = {
+      silver: 400, grain: 600, fame: 15, merit: 20, health: 15, morale: 12,
+      loyalty: 8, suspicion: 12, favor: 12, corruption: 8,
+      martial: 4, cunning: 4, commerce: 4, governance: 4, charisma: 4,
+      citySupport: 10, cityGranary: 700, cityMorale: 10, cityWall: 5,
+    };
+    const out = {};
+    if (!effects || typeof effects !== 'object') return out;
+    Object.keys(allowed).forEach((key) => {
+      const value = Number(effects[key]);
+      if (!Number.isFinite(value)) return;
+      const capped = U.clamp(Math.round(value), -allowed[key], allowed[key]);
+      if (capped) out[key] = capped;
+    });
+    return out;
+  };
+
+  D.applyStoryEffects = function (st, effects, label) {
+    const clean = D.sanitizeStoryEffects(effects);
+    const applied = [];
+    const city = S.currentCity(st);
+    const add = (text) => { if (text) applied.push(text); };
+    if (clean.silver) {
+      st.resources.silver = Math.max(0, st.resources.silver + clean.silver);
+      if (clean.silver > 0) st.stats.moneyEarned += clean.silver;
+      else st.stats.moneySpent += -clean.silver;
+      add(`银钱 ${clean.silver > 0 ? '+' : ''}${clean.silver} 两`);
+    }
+    if (clean.grain) {
+      st.resources.grain = Math.max(0, st.resources.grain + clean.grain);
+      if (clean.grain > 0) st.stats.grainEarned += clean.grain;
+      add(`军粮 ${clean.grain > 0 ? '+' : ''}${clean.grain} 石`);
+    }
+    if (clean.fame) {
+      st.player.fame = U.clamp(st.player.fame + clean.fame, 0, 100);
+      add(`声望 ${clean.fame > 0 ? '+' : ''}${clean.fame}`);
+    }
+    if (clean.merit) {
+      st.player.merit = Math.max(0, st.player.merit + clean.merit);
+      st.court.merit = st.player.merit;
+      add(`军功 ${clean.merit > 0 ? '+' : ''}${clean.merit}`);
+    }
+    if (clean.health) {
+      st.player.health = U.clamp(st.player.health + clean.health, 1, st.player.healthMax);
+      add(`体质 ${clean.health > 0 ? '+' : ''}${clean.health}`);
+    }
+    if (clean.morale) {
+      S.adjustUnitMorale(st, clean.morale);
+      add(`军心 ${clean.morale > 0 ? '+' : ''}${clean.morale}`);
+    }
+    if (clean.loyalty) {
+      S.adjustUnitLoyalty(st, clean.loyalty);
+      add(`忠心 ${clean.loyalty > 0 ? '+' : ''}${clean.loyalty}`);
+    }
+    if (clean.suspicion) {
+      st.court.suspicion = U.clamp(st.court.suspicion + clean.suspicion, 0, 100);
+      add(`主上猜疑 ${clean.suspicion > 0 ? '+' : ''}${clean.suspicion}`);
+    }
+    if (clean.favor) {
+      st.court.favor = U.clamp(st.court.favor + clean.favor, 0, 100);
+      add(`恩宠 ${clean.favor > 0 ? '+' : ''}${clean.favor}`);
+    }
+    if (clean.corruption) {
+      st.player.corruption = U.clamp((st.player.corruption || 0) + clean.corruption, 0, 100);
+      add(`贪墨 ${clean.corruption > 0 ? '+' : ''}${clean.corruption}`);
+    }
+    ['martial', 'cunning', 'commerce', 'governance', 'charisma'].forEach((key) => {
+      if (!clean[key]) return;
+      st.player[key] = U.clamp(st.player[key] + clean[key], 1, 100);
+      add(`${key === 'martial' ? '武略' : key === 'cunning' ? '机谋' : key === 'commerce' ? '商贾' : key === 'governance' ? '治政' : '声望气质'} ${clean[key] > 0 ? '+' : ''}${clean[key]}`);
+    });
+    if (city) {
+      if (clean.citySupport) {
+        city.support = U.clamp(city.support + clean.citySupport, 0, 100);
+        add(`${city.name}民心 ${clean.citySupport > 0 ? '+' : ''}${clean.citySupport}`);
+      }
+      if (clean.cityGranary) {
+        city.granary = Math.max(0, city.granary + clean.cityGranary);
+        add(`${city.name}存粮 ${clean.cityGranary > 0 ? '+' : ''}${clean.cityGranary} 石`);
+      }
+      if (clean.cityMorale) {
+        city.morale = U.clamp(city.morale + clean.cityMorale, 0, 100);
+        add(`${city.name}士气 ${clean.cityMorale > 0 ? '+' : ''}${clean.cityMorale}`);
+      }
+      if (clean.cityWall) {
+        city.wall = U.clamp(city.wall + clean.cityWall, 0, S.maxCityWall(city));
+        add(`${city.name}城防 ${clean.cityWall > 0 ? '+' : ''}${clean.cityWall}`);
+      }
+    }
+    if (applied.length) {
+      S.addLog(st, `【撰史】${label || '新撰剧情'}结算：${applied.join('、')}。`, 'story');
+    }
+    return applied;
   };
 
   D.localStory = function (st, mode, prompt) {
@@ -2810,6 +2908,7 @@
       title: prompt.slice(0, 18) || (mode === 'isekai' ? '异世一幕' : '一段旧事'),
       scene: `${place} · ${mode === 'isekai' ? '异闻' : '史事'}`,
       body: mode === 'isekai' ? isekaiBody : historicalBody,
+      effects: mode === 'isekai' ? {} : { fame: 1, merit: 1 },
       choices: mode === 'isekai' ? [
         { label: '记在心里', hint: '这只是一段私人记忆。', result: '你没有把这段见闻写进任何军令。', effects: {} },
         { label: '说给亲信听', hint: '只让最亲近的人听见。', result: '亲信听完沉默良久，只当是一句醉话。', effects: {} },
@@ -2830,15 +2929,17 @@
     try {
       res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: D.config.apiKey
+          ? { 'Content-Type': 'application/json', Authorization: `Bearer ${D.config.apiKey}` }
+          : { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           task: 'author_story',
           mode,
           prompt,
           context: D.buildDigest(st),
           instruction: mode === 'historical'
-            ? '补齐北魏历史细节并审查是否符合当时政治、军事、地理与人物关系。返回 story、historicalAudit。'
-            : '这是穿越者私人剧情；只做违法犯罪与未成年人安全审核，通过后写一段不写入游戏系统的故事。返回 story、safety。',
+            ? '补齐北魏历史细节并审查是否符合当时政治、军事、地理与人物关系。返回 story、historicalAudit、effects；effects 只可含 silver,grain,fame,merit,health,morale,loyalty,suspicion,favor,corruption,martial,cunning,commerce,governance,charisma,citySupport,cityGranary,cityMorale,cityWall，数值要克制。'
+            : '这是穿越者私人剧情；只做违法犯罪与未成年人安全审核，通过后写一段不写入游戏系统的故事。返回 story、safety、effects（作为未结算预览）。',
         }),
         signal: controller.signal,
       });
@@ -2879,7 +2980,10 @@
       };
     }
     if (mode === 'isekai') {
-      return { ok: true, mode, approved: true, saved: false, story, audit, remoteError };
+      return {
+        ok: true, mode, approved: true, saved: false, story, audit, remoteError,
+        previewEffects: D.sanitizeStoryEffects(story.effects),
+      };
     }
     const item = D.saveCustomStory(st, {
       mode,
@@ -2889,8 +2993,12 @@
       choices: story.choices,
       prompt,
       source: story.source,
+      effects: story.effects,
     });
-    return { ok: true, mode, approved: true, saved: true, story, item, audit, remoteError };
+    return {
+      ok: true, mode, approved: true, saved: true, story, item, audit, remoteError,
+      appliedEffects: item.appliedEffects || [],
+    };
   };
 
   D.saveCustomStory = function (st, story) {
@@ -2904,9 +3012,11 @@
       choices: (story.choices || []).slice(0, 3),
       prompt: String(story.prompt || '').slice(0, 1200),
       source: story.source || 'local',
+      effects: D.sanitizeStoryEffects(story.effects),
       createdDay: S.dayIndex(st),
       playedDay: null,
     };
+    item.appliedEffects = D.applyStoryEffects(st, item.effects, `《${item.title}》`);
     st.story.customStories.push(item);
     S.addLog(st, `【撰史】《${item.title}》通过史实审核，已入偶然事件池。`, 'milestone');
     S.addChronicle(st, `《${item.title}》入偶然事件池。`, 'story');
@@ -3162,7 +3272,9 @@
     try {
       res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: D.config.apiKey
+          ? { 'Content-Type': 'application/json', Authorization: `Bearer ${D.config.apiKey}` }
+          : { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         signal: controller.signal,
       });

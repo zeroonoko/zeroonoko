@@ -11,6 +11,7 @@
   UI.settings = {
     aiMode: 'local',
     endpoint: '/api/director',
+    apiKey: '',
     reduceMotion: false,
     fontSize: 'normal',
     autoBattle: true,
@@ -313,6 +314,7 @@
     } catch (e) { /* ignore */ }
     D.config.mode = UI.settings.aiMode === 'remote' ? 'remote' : 'local';
     D.config.endpoint = UI.settings.endpoint || '/api/director';
+    D.config.apiKey = UI.settings.apiKey || '';
     document.documentElement.style.fontSize = UI.settings.fontSize === 'large' ? '17px' : '16px';
     document.body.classList.toggle('reduce-motion', !!UI.settings.reduceMotion);
     UI.updateAIMode();
@@ -321,6 +323,7 @@
     U.storage.set(BW.SETTINGS_KEY, JSON.stringify(UI.settings));
     D.config.mode = UI.settings.aiMode === 'remote' ? 'remote' : 'local';
     D.config.endpoint = UI.settings.endpoint || '/api/director';
+    D.config.apiKey = UI.settings.apiKey || '';
     UI.updateAIMode();
   };
   UI.updateAIMode = function () {
@@ -2916,6 +2919,10 @@
     const story = result.story || {};
     const body = (story.body || []).map((line) => `<p>${esc(line)}</p>`).join('');
     const reasons = (result.reasons || []).map((r) => `<li>${esc(r)}</li>`).join('');
+    const effects = (result.appliedEffects || []).map((x) => `<span>${esc(x)}</span>`).join('');
+    const preview = result.previewEffects && Object.keys(result.previewEffects).length
+      ? `<div class="story-effects preview"><b>参数变化预览（穿越者模式未结算）</b><div>${Object.entries(result.previewEffects).map(([k, v]) => `<span>${esc(k)} ${v > 0 ? '+' : ''}${v}</span>`).join('')}</div></div>`
+      : '';
     const status = result.ok
       ? (result.mode === 'historical'
         ? '<span class="story-verdict ok">史实审核通过 · 已写入偶然事件池</span>'
@@ -2925,6 +2932,8 @@
       ${status}
       <h3>${esc(story.title || '未命名')}</h3>
       <div class="story-body">${body || '<p class="muted">天机没有留下正文。</p>'}</div>
+      ${effects ? `<div class="story-effects applied"><b>已结算参数</b><div>${effects}</div></div>` : ''}
+      ${preview}
       ${reasons ? `<div class="story-reasons"><b>未通过原因</b><ul>${reasons}</ul></div>` : ''}
       ${result.audit?.source === 'remote' ? '<small class="story-source">史实审核：大模型</small>' : '<small class="story-source">史实审核：本地天机</small>'}
       ${result.remoteError ? `<small class="story-source warn">大模型接口不可用，已转本地天机：${esc(result.remoteError)}</small>` : ''}
@@ -2941,7 +2950,19 @@
       seal: '撰',
       size: 'lg',
       body: `<div class="story-studio">
-        <p class="modal-lead">写下你想看的剧情，天机会结合当前年份、人物、城池与天下局势补全细节。史实模式会先审历史逻辑，通过后写入偶然事件池；穿越者模式只做内容安全审核，写完即止，不写入本局。</p>
+        <p class="modal-lead">写下你想看的剧情，天机会结合当前年份、人物、城池与天下局势补全细节。史实模式会先审历史逻辑，通过后写入偶然事件池并结算参数；穿越者模式只做内容安全审核，写完即止，不写入本局。</p>
+        <div class="story-api-guide ${remote ? 'is-ready' : 'needs-setup'}" id="story-api-guide">
+          <div class="story-api-head">
+            <span class="story-api-light"></span>
+            <span><b id="story-api-title">${remote ? 'AI 接口已接入' : '尚未接入 AI API'}</b>
+              <small id="story-api-note">${remote ? `当前接口：${esc(D.config.endpoint)}` : '当前会使用本地天机兜底。要真正让 AI 补齐历史、审核与改参数，请先接入叙事接口。'}</small></span>
+          </div>
+          <div class="story-api-form">
+            <input id="story-endpoint" type="text" value="${esc(D.config.endpoint || '/api/director')}" spellcheck="false" placeholder="叙事接口，例如 /api/director">
+            <input id="story-api-key" type="password" value="${esc(D.config.apiKey || '')}" spellcheck="false" placeholder="API Key（可选）">
+            <button class="btn btn-ghost btn-sm" id="story-connect-ai">${remote ? '测试连接' : '测试并接入'}</button>
+          </div>
+        </div>
         <div class="story-mode-row">
           <label class="story-mode active"><input type="radio" name="story-mode" value="historical" checked><span><b>史实模式</b><small>补齐史实，审核通过后写入偶发事件池</small></span></label>
           <label class="story-mode"><input type="radio" name="story-mode" value="isekai"><span><b>穿越者模式</b><small>私人剧情，安全检查后写出，不写入系统</small></span></label>
@@ -2965,12 +2986,61 @@
         const submit = layer.querySelector('#story-submit');
         const resultBox = layer.querySelector('#story-result');
         const promptEl = layer.querySelector('#story-prompt');
+        const guide = layer.querySelector('#story-api-guide');
+        const connectBtn = layer.querySelector('#story-connect-ai');
+        const apiTitle = layer.querySelector('#story-api-title');
+        const apiNote = layer.querySelector('#story-api-note');
+        const endpointEl = layer.querySelector('#story-endpoint');
+        const apiKeyEl = layer.querySelector('#story-api-key');
+        connectBtn?.addEventListener('click', async () => {
+          const endpoint = endpointEl?.value.trim() || '/api/director';
+          const key = apiKeyEl?.value.trim() || '';
+          connectBtn.disabled = true;
+          connectBtn.textContent = '连接中…';
+          try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 9000);
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers: key
+                ? { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }
+                : { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ping: true }),
+              signal: controller.signal,
+            });
+            clearTimeout(timer);
+            if (!res.ok) throw new Error(`接口返回 ${res.status}`);
+            UI.settings.aiMode = 'remote';
+            UI.settings.endpoint = endpoint;
+            UI.settings.apiKey = key;
+            UI.saveSettings();
+            guide?.classList.remove('needs-setup', 'attention');
+            guide?.classList.add('is-ready');
+            if (apiTitle) apiTitle.textContent = 'AI 接口已接入';
+            if (apiNote) apiNote.textContent = `当前接口：${endpoint}`;
+            status.textContent = 'AI 接口已接入，可以开始补全与审核。';
+            UI.toast('AI 接口已接入。', 'success', 4600);
+          } catch (e) {
+            guide?.classList.add('attention');
+            if (apiNote) apiNote.textContent = `连接失败：${e.message || '接口无回应'}。仍可用本地天机。`;
+            status.textContent = '接口未接入，当前使用本地天机。';
+            UI.toast('AI 接口连接失败，已保留本地天机。', 'warn', 5000);
+          } finally {
+            connectBtn.disabled = false;
+            connectBtn.textContent = D.config.mode === 'remote' ? '测试连接' : '测试并接入';
+          }
+        });
         layer.querySelectorAll('input[name="story-mode"]').forEach((input) => {
           input.addEventListener('change', () => {
             layer.querySelectorAll('.story-mode').forEach((el) => el.classList.toggle('active', el.querySelector('input')?.checked));
+            const isRemote = D.config.mode === 'remote';
             status.textContent = input.value === 'historical'
-              ? `史实模式 · ${remote ? '大模型接口' : '本地引擎'}`
+              ? `史实模式 · ${isRemote ? '大模型接口' : '本地引擎'}`
               : '穿越者模式 · 写完不写入本局';
+            if (!isRemote) {
+              guide?.classList.add('attention');
+              if (apiNote) apiNote.textContent = '选择模式后，建议先接入 AI API；否则只会使用本地天机生成草稿。';
+            }
           });
         });
         const rerenderList = () => {
@@ -3849,7 +3919,7 @@
           </div>
           <p class="settings-note">存档保存在本机，不上传。重开一局会删除当前存档。</p>
         </div>
-        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.52</div>`,
+        <div class="settings-signature">北魏枭雄 · 六镇风起 · 沙盒原型 v0.53</div>`,
       footer: '<div class="modal-actions"><button class="btn btn-text" data-modal-close="1">取消</button><button class="btn btn-primary" data-setting-apply="1">保存设置</button></div>',
       onMount: (layer) => {
         let mode = s.aiMode;
@@ -3942,7 +4012,7 @@
           <section><span class="help-num">十四</span><h4>存档与档案</h4><p>顶栏“存”写入主存档，顶栏“档”打开读取档案，可读取主存档、上一份自动备份和三个手动档案槽。手动槽可以随时保存/读取/删除；还可把当前进度导出为文本档案，或导入旧档案文件继续。读取档案会覆盖当前进度，请先确认。</p></section>
           <section><span class="help-num">二</span><h4>粮、钱、忠心</h4><p>每月自动发军饷、吃军粮。缺饷会掉忠心与士气；忠心低到一定程度，部曲会在夜里逃散或哗变。所在城池可入粮市：按当月市价买粮或卖粮，买卖会改变城中仓廪与守军可支天数。行商时可自定随行人数：人多降风险，但每人要付工钱。每个地区的匪寨有固定股数，剿尽后不会无限再生；剿匪需要部曲与时间。整编俘虏会得到一队低忠心的兵，打散则更稳但少人。</p></section>
           <section><span class="help-num">三</span><h4>投主与猜疑</h4><p>投效一方可得官职与初始部曲，参与朝堂。在任时不能再投他人；辞官去职后可重新择主，但自立之后便不再以臣属身份投人。军功、兵权与自立倾向都会让主上猜疑。上策不一定是继续立功，行贿、表忠、献城、或者先下手为强，都能活命。独立势力没有主上可请援，可在朝堂或天下页遣使求援：礼银七十两、粮四十石，可借兵、借粮或请对方牵制敌军；关系、声望与共同敌人决定成算，每六十日一次。出征前记得在将府任命主将：你战死后，主将会接掌旗号、部曲与势力继续游戏；没有主将才会真正终局。</p></section>
-          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>所有按钮悬停或用键盘聚焦时都会显示用途说明；禁用按钮会额外说明为什么当前不可用。本势力城池归附或陷落时，右上角会弹出警讯，点击可定位该城。你所在的城市失守时会自动突围，退往最近的本势力边境城；若无友城，则退往非敌对边境。顶栏“撰”可以自己写剧情：史实模式通过历史逻辑审核后写入偶然事件池，穿越者模式只做内容安全检查，写完不写入本局。攻城须有两倍于守军的兵力才能合围，否则只能断粮道；守军可恢复粮道。南朝出身不参与平叛六镇军务。战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战斗默认由电脑自动结算，设置中可关闭转入手动战阵；手动战法有突击、齐射、固守、诈败、鼓阵、死战和招降。披甲率对攻防的增益已放大，高披甲部曲在野战与强攻中更占优势。其他势力战力、城防与野战属性均高于旧版，敌军主动进攻也更频繁；剿匪有实际战损，不能再指望零伤亡清寨。攻城中普通守将不会轻易开城，只有守将被上面猜忌或城中粮尽时，劝降才有高成算；收买与内应可以制造猜忌。独立势力被围时，可按府库钱粮募兵；可募兵数大于围城敌军时，敌军会自行退去。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。主力与别部可在不同城池驻军、各设主帅；出击时选择具体军队，可以进攻与本势力边境相邻的地方城市。攻城保留围城步骤，器械装备度越高，强攻越容易。向尚未交战的势力宣战，须先得本势力认可：有主上时需恩宠至少 10、军功至少 6，并耗恩宠 4、增猜疑 1；无主自立则自行决断。宣战后，敌方会逐月主动进攻你的边境城池：你在城中会转入守城战，不在城中则可能失守。</p></section>
+          <section><span class="help-num">四</span><h4>战阵是数值对抗</h4><p>所有按钮悬停或用键盘聚焦时都会显示用途说明；禁用按钮会额外说明为什么当前不可用。本势力城池归附或陷落时，右上角会弹出警讯，点击可定位该城。你所在的城市失守时会自动突围，退往最近的本势力边境城；若无友城，则退往非敌对边境。顶栏“撰”可以自己写剧情：史实模式通过历史逻辑审核后写入偶然事件池并结算参数，穿越者模式只做内容安全检查，写完不写入本局。撰史面板内可直接填写叙事接口和 API Key，并测试接入；未接入时可用本地天机草稿。攻城须有两倍于守军的兵力才能合围，否则只能断粮道；守军可恢复粮道。南朝出身不参与平叛六镇军务。战前看兵种克制、天气、地形、士气、忠心、训练与披甲率。战斗默认由电脑自动结算，设置中可关闭转入手动战阵；手动战法有突击、齐射、固守、诈败、鼓阵、死战和招降。披甲率对攻防的增益已放大，高披甲部曲在野战与强攻中更占优势。其他势力战力、城防与野战属性均高于旧版，敌军主动进攻也更频繁；剿匪有实际战损，不能再指望零伤亡清寨。攻城中普通守将不会轻易开城，只有守将被上面猜忌或城中粮尽时，劝降才有高成算；收买与内应可以制造猜忌。独立势力被围时，可按府库钱粮募兵；可募兵数大于围城敌军时，敌军会自行退去。骑兵克弓，弓克步，步克骑；雨天弓骑皆弱，山地弓步得利。出征弹层可自定带兵人数，并可勾选一支或多支别部与主力合编；只有出征部队参加围城与野战，余部留守。将府可任领兵大将，统率与特性会增益所部；也可从主帅分出兵部，单独调往其他城池。每支部曲可在详情中花银打造甲胄，披甲率越高，攻防乘数越强。军府可一次为全军补甲 +5%，费用按受甲人数计算；兵越多耗银越多。主力与别部可在不同城池驻军、各设主帅；出击时选择具体军队，可以进攻与本势力边境相邻的地方城市。攻城保留围城步骤，器械装备度越高，强攻越容易。向尚未交战的势力宣战，须先得本势力认可：有主上时需恩宠至少 10、军功至少 6，并耗恩宠 4、增猜疑 1；无主自立则自行决断。宣战后，敌方会逐月主动进攻你的边境城池：你在城中会转入守城战，不在城中则可能失守。</p></section>
           <section><span class="help-num">五</span><h4>各军、边境与攻城</h4><p>主力与别部可以在不同城池驻军；每支别部都能单独任命将领，未设正式将领时由代领统带，主力主帅不会被调走。每座城都有所属小军阀与镇守将领；自立后可在城邑页任命麾下将领为城守。势力治所被攻破且主帅未突围时，麾下以州为单位独立，最多保留三个州级军府，其余州部并入最近军府。可以进攻与本势力边境相邻的地方城市，不必是军队当前驻地旁边；全图已可见，出击面板会直接列出南梁的汉中、合肥、钟离、随郡、江陵、广陵与成都等边境目标。也可以先行军到本势力邻接的他势力城池，抵达后就地攻城。行商与行军可以抵达本势力控制城池或与其一驿相邻的他势力城池，但路线不能借道深入未接壤的远方。抵达敌城后可就地攻城。攻城保留围城步骤，可围困、断粮、强攻、水攻或劝降；攻城器械装备度越高，强攻时守军城防优势越低，劝降也更容易。</p></section>
           <section><span class="help-num">六</span><h4>劝降与许诺</h4><p>劝降看兵力对比、守军士气、存粮、势力大小、你的声望、许诺的赏赐与诈术。许了重赏却不兑现，天下人会记住；诈降一旦被识破，守军反而同仇敌忾。</p></section>
           <section><span class="help-num">七</span><h4>水攻与天时</h4><p>只有临水、低洼、正值汛期或暴雨的城池才能水攻。先筑堰蓄水，再决堤灌城；城墙、仓廪、士气与人口都会受损。水攻不分军民，也会让你失去民心。</p></section>
