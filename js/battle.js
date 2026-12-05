@@ -1449,7 +1449,7 @@
     const hasIntel = !!S.getFlag(st, `intel_${s.cityId}`);
     if (s.underStrength) {
       return [
-        { id: 'cut', seal: '断', label: '断粮道', desc: `兵力不足守军两倍，不能合围；轻骑截断粮道，迫使守军先饿。`, days: 4, enabled: !s.busy && !s.cutSupply, kind: 'primary' },
+        { id: 'cut', seal: '断', label: '断粮道', desc: `兵力不足守军两倍，不能合围；反复遣轻骑截断粮道，迫使守军先饿。`, days: 4, enabled: !s.busy, kind: 'primary' },
         { id: 'withdraw', seal: '退', label: '撤走', desc: '解围而去，保存兵力。', days: 0, enabled: !s.busy },
       ];
     }
