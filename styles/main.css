@@ -5260,3 +5260,55 @@ body.reduce-motion *::after {
 .city-alert.loss .city-alert-copy b { color: #e6b49f; }
 .city-alert-copy small { display: block; margin-top: 3px; color: #8e8169; font-size: 8px; }
 @media (max-width: 700px) { .city-alert-root { top: 54px; right: 10px; } }
+
+/* 天机撰史 */
+.story-studio { display: flex; flex-direction: column; gap: 12px; }
+.story-mode-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.story-mode {
+  display: flex; gap: 8px; align-items: flex-start; padding: 10px;
+  border: 1px solid rgba(183,155,101,.22); background: rgba(17,22,16,.42); cursor: pointer;
+}
+.story-mode.active { border-color: rgba(211,177,105,.72); background: rgba(84,64,34,.28); }
+.story-mode input { margin-top: 2px; accent-color: #b08b4f; }
+.story-mode b { display: block; color: #d9c28e; font-family: var(--serif); font-size: 13px; font-weight: 500; }
+.story-mode small { display: block; margin-top: 3px; color: #8d8068; font-size: 9px; line-height: 1.45; }
+.story-prompt-label > span { display: block; margin-bottom: 5px; color: #a99775; font-size: 10px; letter-spacing: .08em; }
+.story-prompt {
+  width: 100%; min-height: 118px; resize: vertical; padding: 10px;
+  border: 1px solid rgba(183,155,101,.28); background: rgba(9,13,9,.7);
+  color: #d8c7a2; font-family: var(--serif); font-size: 13px; line-height: 1.7;
+}
+.story-prompt:focus { outline: none; border-color: rgba(211,177,105,.66); }
+.story-submit-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.story-status { color: #8d8068; font-size: 9px; }
+.story-result { margin-top: 10px; padding: 12px; border: 1px solid rgba(183,155,101,.26); background: rgba(16,21,15,.58); }
+.story-result.is-ok { border-color: rgba(155,177,112,.45); }
+.story-result.is-bad { border-color: rgba(189,76,55,.52); background: rgba(43,18,14,.42); }
+.story-verdict { display: inline-block; margin-bottom: 6px; color: #b8c58d; font-size: 9px; letter-spacing: .06em; }
+.story-verdict.private { color: #9bb9b0; }
+.story-verdict.bad { color: #d99b86; }
+.story-result h3 { margin: 2px 0 7px; color: #e0cc9b; font-family: var(--serif); font-size: 18px; font-weight: 500; }
+.story-body { color: #c5b693; font-family: var(--serif); font-size: 12px; line-height: 1.85; }
+.story-body p { margin: 0 0 6px; }
+.story-reasons { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(189,76,55,.25); color: #c58f7c; font-size: 10px; }
+.story-reasons ul { margin: 5px 0 0 16px; padding: 0; }
+.story-source { display: block; margin-top: 8px; color: #7e735f; font-size: 8px; }
+.story-source.warn, .story-error { color: #c58f7c; }
+.story-saved { margin-top: 4px; padding-top: 9px; border-top: 1px solid rgba(183,155,101,.18); }
+.story-saved-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.story-saved-head b { color: #c8b78f; font-family: var(--serif); font-size: 12px; font-weight: 500; }
+.story-saved-head small { color: #80745f; font-size: 8px; }
+.story-saved-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.story-save-row { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 1px solid rgba(183,155,101,.14); background: rgba(17,22,16,.36); }
+.story-save-seal { display: grid; place-items: center; width: 25px; height: 25px; flex: 0 0 25px; border: 1px solid rgba(183,155,101,.3); color: #cbb47f; font-family: var(--serif); font-size: 12px; }
+.story-save-copy { min-width: 0; flex: 1; }
+.story-save-copy b { display: block; color: #cdbb91; font-family: var(--serif); font-size: 11px; font-weight: 500; }
+.story-save-copy small { display: block; margin-top: 2px; color: #7e735f; font-size: 8px; }
+.story-empty { color: #8d8068; font-size: 10px; }
+@media (max-width: 700px) { .story-mode-row { grid-template-columns: 1fr; } .story-submit-row { align-items: flex-start; flex-direction: column; } }
+
+.siege-warning {
+  margin: 0 0 8px; padding: 7px 9px; border: 1px solid rgba(201,113,78,.48);
+  background: rgba(70,28,20,.48); color: #e0ad91; font-family: var(--serif);
+  font-size: 10px; line-height: 1.6;
+}

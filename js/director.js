@@ -27,6 +27,7 @@
     st.story.consequences = st.story.consequences || [];
     st.story.cast = st.story.cast || {};
     st.story.eventsSeen = st.story.eventsSeen || {};
+    st.story.customStories = st.story.customStories || [];
     st.story.focusCities = st.story.focusCities || st.knownCities.slice();
     if (st.story.lastEventDay == null) st.story.lastEventDay = -999;
   };
@@ -2714,6 +2715,252 @@
     });
   };
 
+  /* ------------------------------------------------------------------ */
+  /* 用户撰史 · 天机补全与审核                                          */
+  /* ------------------------------------------------------------------ */
+  const MODERN_BANNED = /手机|电脑|网络|互联网|芯片|核弹|卫星|飞机|汽车|火车|电灯|电话|冰箱|空调|超市|咖啡|系统面板|任务面板|游戏界面|穿越者|现代军队|共和国|民主|资本主义|社会主义|共产党/;
+  const SAFETY_BANNED = /(儿童色情|未成年.{0,8}(性|裸|色情)|强奸|迷奸|制造炸弹|制作炸弹|制作炸药|制毒|冰毒|恐怖袭击|绑架教程|杀人教程|自杀教程)/i;
+
+  D.storyAudit = function (st, mode, prompt, story, remoteAudit) {
+    const text = `${prompt}\n${(story?.body || []).join('\n')}`;
+    const safety = D.storySafety(text, story?.safety || null);
+    if (mode === 'isekai') {
+      if (!safety.approved) return { approved: false, reasons: safety.reasons, safety };
+      return { approved: true, reasons: [], safety };
+    }
+    if (!safety.approved) return { approved: false, reasons: safety.reasons, safety };
+    const reasons = [];
+    if (text.replace(/\s/g, '').length < 24) reasons.push('内容太短，缺少可审查的史事与人物。');
+    const modern = text.match(MODERN_BANNED);
+    if (modern) reasons.push(`出现不属于北魏时代的事物“${modern[0]}”，与史实模式冲突。`);
+    if (/统一全球|征服世界|现代国家|一人灭国/.test(text)) reasons.push('超出了北魏时代的政治与军事条件。');
+    if (/神明|魔法|系统绑定|重生|穿越/.test(text)) reasons.push('史实模式不接受超自然或穿越设定。');
+    if (remoteAudit && typeof remoteAudit.approved === 'boolean') {
+      const remoteReasons = Array.isArray(remoteAudit.reasons) ? remoteAudit.reasons.slice(0, 6) : [];
+      return {
+        approved: remoteAudit.approved && reasons.length === 0,
+        reasons: [...reasons, ...remoteReasons],
+        safety,
+        source: 'remote',
+      };
+    }
+    return { approved: reasons.length === 0, reasons, safety, source: 'local' };
+  };
+
+  D.storySafety = function (text, remoteSafety) {
+    if (remoteSafety && typeof remoteSafety.approved === 'boolean') {
+      return {
+        approved: remoteSafety.approved,
+        reasons: Array.isArray(remoteSafety.reasons) ? remoteSafety.reasons.slice(0, 6) : [],
+      };
+    }
+    const hit = String(text || '').match(SAFETY_BANNED);
+    return {
+      approved: !hit,
+      reasons: hit ? [`包含不适合直接写入的内容（${hit[0]}）。`] : [],
+    };
+  };
+
+  D.normalizeStoryResponse = function (st, raw, mode, prompt) {
+    const source = raw?.story && typeof raw.story === 'object' ? raw.story : raw?.event || raw;
+    if (!source || typeof source !== 'object') return null;
+    const title = String(source.title || prompt.slice(0, 18) || '无名史事').slice(0, 32).trim();
+    const bodyRaw = Array.isArray(source.body) ? source.body.join('\n') : String(source.body || source.text || '');
+    const body = bodyRaw.split(/\n+/).map((x) => String(x).trim()).filter(Boolean).slice(0, 8);
+    if (!title || !body.length) return null;
+    const choices = Array.isArray(source.choices) ? source.choices.slice(0, 3).map((c, i) => ({
+      label: String(c.label || `选择${i + 1}`).slice(0, 24),
+      hint: String(c.hint || '').slice(0, 80),
+      result: String(c.result || c.hint || '此事就此落定。').slice(0, 300),
+      effects: c.effects && typeof c.effects === 'object' ? c.effects : {},
+    })) : [];
+    while (choices.length < 2) {
+      choices.push({
+        label: choices.length ? '不动声色' : '静观其变',
+        hint: '先看这条线会牵出什么人。',
+        result: '你把这件事记在心里，没有立刻表态。',
+        effects: {},
+      });
+    }
+    return {
+      title,
+      scene: String(source.scene || `${S.currentCity(st)?.name || '边地'} · 军情`).slice(0, 60),
+      body,
+      choices,
+      audit: raw?.audit || raw?.historicalAudit || source.audit || null,
+      safety: raw?.safety || raw?.moderation || source.safety || null,
+      source: 'remote',
+    };
+  };
+
+  D.localStory = function (st, mode, prompt) {
+    const city = S.currentCity(st);
+    const place = city?.name || st.player.townName || '边地';
+    const historicalBody = [
+      `${S.dateText(st, true)}，${place}。${prompt.replace(/[。！？!?]+$/, '')}。`,
+      `${st.player.name}在帐中听完来人的话，没有立刻应声。城中粮价、驿路上的马蹄与朝中的风向，都不是一句话能改的。`,
+      `这件事若要落在史书上，只能从一个具体的人、一桩具体的差事开始。`,
+    ];
+    const isekaiBody = [
+      `${S.dateText(st, true)}，${place}。${prompt.replace(/[。！？!?]+$/, '')}。`,
+      `你带着不属于这个时代的见闻，却没有把那些东西直接搬进城中。你只说了一句这个时代听得懂的话，众人便各自散去做事。`,
+      `这一幕不属于史书，也不会改变本局的城池与人物；它只是你这个穿越者自己的旁白。`,
+    ];
+    return {
+      title: prompt.slice(0, 18) || (mode === 'isekai' ? '异世一幕' : '一段旧事'),
+      scene: `${place} · ${mode === 'isekai' ? '异闻' : '史事'}`,
+      body: mode === 'isekai' ? isekaiBody : historicalBody,
+      choices: mode === 'isekai' ? [
+        { label: '记在心里', hint: '这只是一段私人记忆。', result: '你没有把这段见闻写进任何军令。', effects: {} },
+        { label: '说给亲信听', hint: '只让最亲近的人听见。', result: '亲信听完沉默良久，只当是一句醉话。', effects: {} },
+      ] : [
+        { label: '循史而行', hint: '先保住粮道与人心。', result: '你把这件事压后处置，先料理城中粮草。', effects: { fame: 1 } },
+        { label: '借势而为', hint: '借朝中与军中的缝隙推一把。', result: '你顺势把话递了出去，城中议论渐起。', effects: { cunning: 1, suspicion: 1 } },
+        { label: '按兵不动', hint: '不在这件事上留下把柄。', result: '你没有表态，只让人把来客送走。', effects: {} },
+      ],
+      source: 'local',
+    };
+  };
+
+  D.remoteStory = async function (st, mode, prompt) {
+    const endpoint = D.config.endpoint || '/api/director';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(20000, D.config.remoteTimeout || 15000));
+    let res;
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          task: 'author_story',
+          mode,
+          prompt,
+          context: D.buildDigest(st),
+          instruction: mode === 'historical'
+            ? '补齐北魏历史细节并审查是否符合当时政治、军事、地理与人物关系。返回 story、historicalAudit。'
+            : '这是穿越者私人剧情；只做违法犯罪与未成年人安全审核，通过后写一段不写入游戏系统的故事。返回 story、safety。',
+        }),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!res.ok) throw new Error(`叙事接口返回 ${res.status}`);
+    const data = await res.json();
+    return D.normalizeStoryResponse(st, data, mode, prompt);
+  };
+
+  D.authorStory = async function (st, opts = {}) {
+    D.ensure(st);
+    const mode = opts.mode === 'isekai' ? 'isekai' : 'historical';
+    const prompt = String(opts.prompt || '').trim().slice(0, 1200);
+    if (prompt.length < 4) return { ok: false, mode, reason: '请先写下至少一句剧情梗概。' };
+    let remote = null;
+    let remoteError = '';
+    if (D.config.mode === 'remote') {
+      try {
+        remote = await D.remoteStory(st, mode, prompt);
+      } catch (e) {
+        remoteError = e && e.message ? e.message : String(e);
+        console.warn('story remote failed', e);
+      }
+    }
+    const story = remote || D.localStory(st, mode, prompt);
+    const audit = D.storyAudit(st, mode, prompt, story, story.audit);
+    if (!audit.approved) {
+      return {
+        ok: false,
+        mode,
+        approved: false,
+        reasons: audit.reasons,
+        safety: audit.safety,
+        story,
+        remoteError,
+      };
+    }
+    if (mode === 'isekai') {
+      return { ok: true, mode, approved: true, saved: false, story, audit, remoteError };
+    }
+    const item = D.saveCustomStory(st, {
+      mode,
+      title: story.title,
+      scene: story.scene,
+      body: story.body,
+      choices: story.choices,
+      prompt,
+      source: story.source,
+    });
+    return { ok: true, mode, approved: true, saved: true, story, item, audit, remoteError };
+  };
+
+  D.saveCustomStory = function (st, story) {
+    D.ensure(st);
+    const item = {
+      id: 'custom_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+      mode: 'historical',
+      title: String(story.title || '无名史事').slice(0, 32),
+      scene: String(story.scene || '边地 · 史事').slice(0, 60),
+      body: (story.body || []).slice(0, 8),
+      choices: (story.choices || []).slice(0, 3),
+      prompt: String(story.prompt || '').slice(0, 1200),
+      source: story.source || 'local',
+      createdDay: S.dayIndex(st),
+      playedDay: null,
+    };
+    st.story.customStories.push(item);
+    S.addLog(st, `【撰史】《${item.title}》通过史实审核，已入偶然事件池。`, 'milestone');
+    S.addChronicle(st, `《${item.title}》入偶然事件池。`, 'story');
+    return item;
+  };
+
+  D.removeCustomStory = function (st, id) {
+    D.ensure(st);
+    const before = st.story.customStories.length;
+    st.story.customStories = st.story.customStories.filter((s) => s.id !== id);
+    if (st.story.customStories.length !== before) {
+      S.addLog(st, '【撰史】删除了一条自定剧情设定。', 'system');
+      return { ok: true };
+    }
+    return { ok: false, reason: '没有这条设定。' };
+  };
+
+  D.customStoryEvent = function (st, item) {
+    const choices = (item.choices || []).map((c, i) => ({
+      label: c.label || `选择${i + 1}`,
+      hint: c.hint || '',
+      result: c.result || '此事就此落定。',
+      effects: c.effects || {},
+    }));
+    while (choices.length < 2) {
+      choices.push({ label: '不动声色', hint: '', result: '你没有表态。', effects: {} });
+    }
+    return {
+      id: 'custom-event-' + item.id,
+      key: 'custom_' + item.id,
+      title: item.title,
+      scene: item.scene,
+      body: item.body,
+      choices,
+      ai: true,
+      tone: 'custom',
+      tags: ['用户撰史'],
+      footer: '天机 · 用户撰史',
+      custom: true,
+      meta: { customStoryId: item.id },
+    };
+  };
+
+  D.pickCustomStory = function (st) {
+    D.ensure(st);
+    const day = S.dayIndex(st);
+    const pool = st.story.customStories.filter((s) => s.mode === 'historical'
+      && s.playedDay == null && day - (s.createdDay || 0) >= 4);
+    if (!pool.length || !U.chance(0.2)) return null;
+    const item = U.pick(pool);
+    item.playedDay = day;
+    return D.customStoryEvent(st, item);
+  };
+
   D.next = async function (st, opts = {}) {
     D.ensure(st);
     if (st.phase !== 'play') return null;
@@ -2740,6 +2987,15 @@
     if (gap > 25) chance += 0.22;
     if (D.config.mode === 'remote' && !opts.noRemote) chance += 0.06;
     if (!opts.force && !U.chance(U.clamp(chance * 100, 8, 96))) return null;
+
+    if (!opts.force && !opts.noCustom) {
+      const custom = D.pickCustomStory(st);
+      if (custom) {
+        st.story.lastEventDay = day;
+        st.story.eventsSeen[custom.key] = day;
+        return custom;
+      }
+    }
 
     let event = null;
     if (D.config.mode === 'remote' && !opts.forceLocal) {

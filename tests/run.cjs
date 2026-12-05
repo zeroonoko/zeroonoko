@@ -1092,6 +1092,52 @@ function rebelSetup(st) {
     assert.ok(retreat && (retreat.faction === 'player' || retreat.governor === 'player'));
   });
 
+  await test('史实撰史审核通过后才写入偶然事件池', async () => {
+    const st = newGame();
+    const oldMode = D.config.mode;
+    D.config.mode = 'local';
+    try {
+      const rejected = await D.authorStory(st, {
+        mode: 'historical',
+        prompt: '我掏出手机，打开系统面板，指挥现代军队进攻洛阳。',
+      });
+      assert.strictEqual(rejected.ok, false);
+      assert.strictEqual(st.story.customStories.length, 0);
+      const approved = await D.authorStory(st, {
+        mode: 'historical',
+        prompt: '沃野镇一名军户在举义前夜，托驿卒把家书送往怀朔镇。',
+      });
+      assert.strictEqual(approved.ok, true, (approved.reasons || []).join('；'));
+      assert.strictEqual(approved.saved, true);
+      assert.strictEqual(st.story.customStories.length, 1);
+      const isekai = await D.authorStory(st, {
+        mode: 'isekai',
+        prompt: '我想在城中开一间不属于这个时代的小书铺，只和几个孩子说故事。',
+      });
+      assert.strictEqual(isekai.ok, true);
+      assert.strictEqual(isekai.saved, false);
+      assert.strictEqual(st.story.customStories.length, 1);
+      const item = st.story.customStories[0];
+      assert.strictEqual(D.removeCustomStory(st, item.id).ok, true);
+      assert.strictEqual(st.story.customStories.length, 0);
+    } finally {
+      D.config.mode = oldMode;
+    }
+  });
+
+  await test('围城至少需要守军两倍，否则只能断粮道', () => {
+    const st = newGame();
+    const city = S.getCity(st, 'woye');
+    city.garrison = 1000;
+    const cut = S.siegeForceCheck(city, 1999);
+    assert.strictEqual(cut.ok, false);
+    assert.strictEqual(cut.mode, 'cut');
+    assert.strictEqual(cut.required, 2000);
+    const siege = S.siegeForceCheck(city, 2000);
+    assert.strictEqual(siege.ok, true);
+    assert.strictEqual(siege.mode, 'siege');
+  });
+
   await test('手动档案槽与导出导入档案可读取', () => {
     const st = newGame();
     st.player.name = '档案测试';

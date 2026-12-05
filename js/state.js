@@ -4363,6 +4363,19 @@
   S.citySupplyDays = function (city) {
     return Math.max(0, Math.floor(city.granary / S.cityDailyConsumption(city)));
   };
+  S.siegeForceCheck = function (city, forceSize) {
+    const garrison = Math.max(0, Math.round(city?.garrison || 0));
+    const required = garrison * 2;
+    const force = Math.max(0, Math.round(forceSize || 0));
+    return {
+      ok: force >= required,
+      required,
+      force,
+      mode: force >= required ? 'siege' : 'cut',
+      reason: force >= required ? '' : `兵力不足守军两倍（${required} 人），不能合围，只能断粮道。`,
+    };
+  };
+
   S.cityDefensePower = function (city) {
     const base = city.garrison * (0.65 + city.wall / 140) * (0.55 + city.morale / 160) * (1 + city.support / 400);
     const own = city.faction === 'player' || city.governor === 'player'

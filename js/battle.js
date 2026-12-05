@@ -1104,6 +1104,8 @@
       1,
       totalAvailable
     );
+    const siegeCheck = S.siegeForceCheck(city, forceSize);
+    const underStrength = !siegeCheck.ok;
     const s = {
       st, city, cityId,
       mode: 'attack',
@@ -1129,13 +1131,17 @@
       armyId: requestedArmy?.id || 'main',
       armyName: requestedArmy?.name || st.army.name || '主力',
       siegeGear: st.army.siegeGear || 0,
+      underStrength,
       _detachment: isDetachment ? requestedArmy.detachment : null,
       _armyBackup: armyBackup,
     };
     siege = s;
     B.active = true;
-    city.siege = { attacker: st.player.faction, mode: 'attack', days: 0, since: S.dayIndex(st) };
+    city.siege = { attacker: st.player.faction, mode: underStrength ? 'cut' : 'attack', days: 0, since: S.dayIndex(st) };
     addSiegeLog(s, `${s.armyName}围住${city.name}。城上守军 ${U.fmtInt(city.garrison)} 人，城内存粮约 ${S.citySupplyDays(city)} 日。`, 'system');
+    if (underStrength) {
+      addSiegeLog(s, `我军 ${U.fmtInt(s.forceSize)} 人，不足守军两倍（${U.fmtInt(city.garrison * 2)} 人），不能合围，只能断粮道。`, 'danger');
+    }
     addSiegeLog(s, `出征 ${U.fmtInt(s.forceSize)} 人${s.reserveSize ? `（留守 ${U.fmtInt(s.reserveSize)} 人）` : ''}，攻城器械 ${s.siegeGear}%，军粮 ${U.fmtInt(st.resources.grain)} 石，士气 ${S.armyMorale(st)}。`, 'system');
     renderSiege(s);
   };
@@ -1354,6 +1360,7 @@
               </div>
             </div>
             <div class="siege-actions">
+              ${s.underStrength ? '<p class="siege-warning">兵力不足守军两倍：不能合围、强攻、水攻或劝降，只能断粮道。</p>' : ''}
               <div class="siege-action-head">
                 <span class="eyebrow">${isAttack ? '攻城方略' : '守城方略'}</span>
                 <b>${s.busy ? '军令已下，候报。' : isAttack ? '围、攻、水、间，择一而行' : '守、袭、援、走，择一而行'}</b>
@@ -1440,6 +1447,12 @@
     const st = s.st;
     const troops = s.forceSize || 0;
     const hasIntel = !!S.getFlag(st, `intel_${s.cityId}`);
+    if (s.underStrength) {
+      return [
+        { id: 'cut', seal: '断', label: '断粮道', desc: `兵力不足守军两倍，不能合围；轻骑截断粮道，迫使守军先饿。`, days: 4, enabled: !s.busy && !s.cutSupply, kind: 'primary' },
+        { id: 'withdraw', seal: '退', label: '撤走', desc: '解围而去，保存兵力。', days: 0, enabled: !s.busy },
+      ];
+    }
     return [
       { id: 'encircle', seal: '围', label: '围困', desc: '断其外援，耗其仓廪。约五日。', days: 5, enabled: !s.busy, kind: 'primary' },
       { id: 'cut', seal: '断', label: '断粮道', desc: '遣轻骑截断城外粮道，加速守军崩溃。', days: 4, enabled: !s.busy && !s.cutSupply, kind: 'primary' },
@@ -1455,6 +1468,7 @@
       { id: 'hold', seal: '守', label: '坚守', desc: '闭门死守，等敌军粮尽或援兵到来。', days: 5, enabled: !s.busy, kind: 'primary' },
       { id: 'sortie', seal: '袭', label: '出城夜袭', desc: '趁夜出城劫营，以攻代守。', days: 1, enabled: !s.busy && S.totalTroops(s.st) > 0, kind: 'danger' },
       { id: 'relief', seal: '援', label: '求援', desc: '遣使向主上或邻郡求援，需银 40。', days: 3, enabled: !s.busy && s.st.resources.silver >= 40, kind: 'gold' },
+      { id: 'recover-supply', seal: '粮', label: '恢复粮道', desc: '遣护粮兵出城接应粮车，重新打通被截断的粮道。', days: 3, enabled: !s.busy && !!s.cutSupply, kind: 'primary' },
       { id: 'breakout', seal: '突', label: '突围', desc: '拼死突围，城必失，人或可存。', days: 1, enabled: !s.busy, kind: 'danger' },
       { id: 'withdraw', seal: '收', label: '收兵弃城', desc: '召回守军，放弃城池；城归攻方，部曲退往邻城。', days: 0, enabled: !s.busy, kind: 'danger' },
       { id: 'open', seal: '开', label: '开城', desc: '开城出降，保全部下与百姓。', days: 0, enabled: !s.busy },
@@ -1652,6 +1666,7 @@
       if (action === 'hold') return defenseHold(s);
       if (action === 'sortie') return defenseSortie(s);
       if (action === 'relief') return defenseRelief(s);
+      if (action === 'recover-supply') return defenseRecoverSupply(s);
       if (action === 'breakout') return defenseBreakout(s);
       if (action === 'open') return defenseOpen(s);
     }
@@ -1679,6 +1694,14 @@
     city.granary = Math.max(0, city.granary - cityConsume);
     city.morale = U.clamp(city.morale - (1.5 + days * 0.22) - (S.citySupplyDays(city) < 12 ? 2 : 0), 0, 100);
     city.support = U.clamp(city.support - days * 0.2, 0, 100);
+    // 守军不是只能挨饿：他们会派护粮兵出城接应，重新打通被截断的粮道。
+    if (s.mode === 'defense' && s.cutSupply && U.chance(34)) {
+      s.cutSupply = false;
+      const restored = Math.max(350, Math.round(city.grainOutput * 0.22));
+      city.granary = Math.min(city.maxGranary || city.granary + restored, city.granary + restored);
+      city.morale = U.clamp(city.morale + 4, 0, 100);
+      addSiegeLog(s, '守军护粮兵杀出城门，接应粮车入城，粮道恢复。', 'victory');
+    }
     if (s.mode === 'attack' && !s.subpanel && city.morale <= 12 && U.chance(48)) {
       S.setCityFaction(st, city.id, s.attackerFaction);
       city.governor = null;
@@ -1705,6 +1728,10 @@
   }
 
   async function siegeEncircle(s) {
+    if (s.underStrength) {
+      if (BW.UI) BW.UI.toast('兵力不足守军两倍，不能合围，只能断粮道。', 'warn', 5000);
+      return;
+    }
     s.busy = true; renderSiege(s);
     const res = advanceSiegeDays(s, 5);
     if (res.forced) return;
@@ -1756,6 +1783,10 @@
   }
 
   async function siegeAssault(s) {
+    if (s.underStrength) {
+      if (BW.UI) BW.UI.toast('兵力不足守军两倍，不能强攻合围；先断粮道。', 'warn', 5000);
+      return;
+    }
     s.busy = true; s.assaulting = true; renderSiege(s);
     addSiegeLog(s, `你下令强攻。云梯、撞车与弓手一齐压上${s.city.name}城头。`, 'danger');
     const gear = S.siegeGearFactor(s.siegeGear || 0);
@@ -1796,6 +1827,10 @@
   }
 
   async function openSurrenderPanel(s) {
+    if (s.underStrength) {
+      if (BW.UI) BW.UI.toast('兵力不足守军两倍，不能合围劝降；只能先断粮道。', 'warn', 5000);
+      return;
+    }
     const st = s.st;
     const assessment = S.surrenderAssessment(st, s.city, {
       reward: 0,
@@ -1885,6 +1920,10 @@
   }
 
   async function openWaterPanel(s) {
+    if (s.underStrength) {
+      if (BW.UI) BW.UI.toast('兵力不足守军两倍，不能筑堰合围；只能先断粮道。', 'warn', 5000);
+      return;
+    }
     s.subpanel = { type: 'water' };
     renderSiege(s);
   }
@@ -2256,6 +2295,29 @@
     }
     renderSiege(s);
     if (await defenseCollapseCheck(s)) return;
+  }
+
+  async function defenseRecoverSupply(s) {
+    const st = s.st;
+    const city = s.city;
+    s.busy = true;
+    renderSiege(s);
+    const res = advanceSiegeDays(s, 3);
+    if (res.forced) return;
+    if (st.resources.silver < 25) {
+      s.busy = false;
+      if (BW.UI) BW.UI.toast('护粮需银 25 两。', 'warn');
+      renderSiege(s);
+      return;
+    }
+    st.resources.silver -= 25;
+    s.cutSupply = false;
+    const grain = Math.max(500, Math.round(city.grainOutput * 0.35));
+    city.granary = Math.min(city.maxGranary || city.granary + grain, city.granary + grain);
+    city.morale = U.clamp(city.morale + 5, 0, 100);
+    addSiegeLog(s, `护粮兵出城接应，粮车重新入城。粮道恢复，存粮 +${U.fmtInt(grain)} 石。`, 'victory');
+    s.busy = false;
+    renderSiege(s);
   }
 
   async function defenseRelief(s) {
